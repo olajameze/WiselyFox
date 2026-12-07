@@ -8,7 +8,10 @@ import { getStripe } from "@/server/services/stripe.service";
 export async function POST(request: Request) {
   const stripe = getStripe();
   if (!stripe || !env.STRIPE_WEBHOOK_SECRET) {
-    return NextResponse.json({ received: true });
+    return NextResponse.json(
+      { error: "Stripe webhook processing is not configured." },
+      { status: 503 },
+    );
   }
 
   const body = await request.text();
@@ -90,13 +93,18 @@ export async function POST(request: Request) {
 
   if (event.type === "payment_intent.succeeded") {
     const paymentIntent = event.data.object as Stripe.PaymentIntent;
-    const bookingId = paymentIntent.metadata?.bookingId;
-    if (bookingId) {
-      const { handleTutorPaymentSucceeded } = await import(
-        "@/features/tutors/services/tutor-payment.service"
-      );
-      await handleTutorPaymentSucceeded(paymentIntent);
-    }
+    const { handleTutorPaymentSucceeded } = await import(
+      "@/features/tutors/services/tutor-payment.service"
+    );
+    await handleTutorPaymentSucceeded(paymentIntent, event.account);
+  }
+
+  if (event.type === "payment_intent.payment_failed") {
+    const paymentIntent = event.data.object as Stripe.PaymentIntent;
+    const { handleTutorPaymentFailed } = await import(
+      "@/features/tutors/services/tutor-payment.service"
+    );
+    await handleTutorPaymentFailed(paymentIntent, event.account);
   }
 
   if (event.type === "account.updated") {

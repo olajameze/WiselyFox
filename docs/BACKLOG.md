@@ -31,4 +31,4 @@ Items intentionally deferred from v1 / public paid launch:
 - Admin age/profile verification at `/admin/tutors`
 - Parent directory at `/parent/tutors`
 - Parent-controlled progress sharing + booking auto-share
-- Stripe Connect tutor payouts with 5% platform fee (`TUTOR_PLATFORM_FEE_BPS`)
+- Direct tutor charges with a 2% platform commission; connected-account processing fees are tutor-paid

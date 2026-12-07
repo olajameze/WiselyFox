@@ -2,63 +2,92 @@
 
 import { useState } from "react";
 import { saveTutorOnboardingAction } from "@/features/tutors/actions/tutor-onboarding.actions";
+import {
+  TUTOR_DOCUMENT_TYPES,
+  type TutorDocumentType,
+} from "@/features/tutors/lib/tutor-document-policy";
 import styles from "./OnboardingUploads.module.css";
 
 interface DocState {
-  url: string | null;
+  uploaded: boolean;
   name: string | null;
   uploading: boolean;
   error: string | null;
 }
 
 interface OnboardingUploadsProps {
-  initialDbsUrl?: string | null;
-  initialPhotoIdUrl?: string | null;
-  initialProofOfAddressUrl?: string | null;
+  initialPhotoIdUploaded?: boolean;
+  initialProofOfAddressUploaded?: boolean;
+  initialCvUploaded?: boolean;
+  isVerified?: boolean;
   onSuccess?: () => void;
 }
 
+const documentDetails: Record<
+  TutorDocumentType,
+  { label: string; description: string; accept: string }
+> = {
+  photoId: {
+    label: "Government photo ID",
+    description: "Valid passport or UK driving licence showing your legal name.",
+    accept: ".pdf,.png,.jpg,.jpeg,.webp",
+  },
+  proofOfAddress: {
+    label: "Proof of address",
+    description: "Recent utility, council tax, or bank statement dated within the last three months.",
+    accept: ".pdf,.png,.jpg,.jpeg,.webp",
+  },
+  cv: {
+    label: "CV",
+    description: "PDF only, up to 5MB.",
+    accept: ".pdf,application/pdf",
+  },
+};
+
 export function OnboardingUploads({
-  initialDbsUrl = null,
-  initialPhotoIdUrl = null,
-  initialProofOfAddressUrl = null,
+  initialPhotoIdUploaded = false,
+  initialProofOfAddressUploaded = false,
+  initialCvUploaded = false,
+  isVerified = false,
   onSuccess,
 }: OnboardingUploadsProps) {
-  const [dbs, setDbs] = useState<DocState>({
-    url: initialDbsUrl,
-    name: initialDbsUrl ? "DBS Certificate Attached" : null,
-    uploading: false,
-    error: null,
-  });
-
   const [photoId, setPhotoId] = useState<DocState>({
-    url: initialPhotoIdUrl,
-    name: initialPhotoIdUrl ? "Photo ID Attached" : null,
+    uploaded: initialPhotoIdUploaded,
+    name: null,
     uploading: false,
     error: null,
   });
-
   const [proofOfAddress, setProofOfAddress] = useState<DocState>({
-    url: initialProofOfAddressUrl,
-    name: initialProofOfAddressUrl ? "Proof of Address Attached" : null,
+    uploaded: initialProofOfAddressUploaded,
+    name: null,
     uploading: false,
     error: null,
   });
-
-  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [cv, setCv] = useState<DocState>({
+    uploaded: initialCvUploaded,
+    name: null,
+    uploading: false,
+    error: null,
+  });
+  const [dragOverKey, setDragOverKey] = useState<TutorDocumentType | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
-  async function handleFileUpload(file: File, docType: "dbs" | "photoId" | "proofOfAddress") {
-    const setter =
-      docType === "dbs"
-        ? setDbs
-        : docType === "photoId"
-          ? setPhotoId
-          : setProofOfAddress;
+  function getSetter(docType: TutorDocumentType) {
+    switch (docType) {
+      case "photoId":
+        return setPhotoId;
+      case "proofOfAddress":
+        return setProofOfAddress;
+      case "cv":
+        return setCv;
+    }
+  }
 
-    setter((prev) => ({ ...prev, uploading: true, error: null }));
+  async function handleFileUpload(file: File, docType: TutorDocumentType) {
+    const setter = getSetter(docType);
+    setter((previous) => ({ ...previous, uploading: true, error: null }));
     setGlobalError(null);
 
     try {
@@ -66,47 +95,42 @@ export function OnboardingUploads({
       formData.append("file", file);
       formData.append("documentType", docType);
 
-      const res = await fetch("/api/tutor/documents", {
+      const response = await fetch("/api/tutor/documents", {
         method: "POST",
         body: formData,
       });
+      const data = (await response.json()) as { uploaded?: boolean; error?: string };
 
-      const data = (await res.json()) as { url?: string; error?: string };
-
-      if (!res.ok || !data.url) {
+      if (!response.ok || !data.uploaded) {
         throw new Error(data.error ?? "Upload failed. Please try again.");
       }
 
       setter({
-        url: data.url,
+        uploaded: true,
         name: file.name,
         uploading: false,
         error: null,
       });
-    } catch (err) {
-      setter((prev) => ({
-        ...prev,
+    } catch (error) {
+      setter((previous) => ({
+        ...previous,
         uploading: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: error instanceof Error ? error.message : "Upload failed. Please try again.",
       }));
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
     setGlobalError(null);
 
-    if (!dbs.url || !photoId.url || !proofOfAddress.url) {
-      setGlobalError("Please upload all three mandatory verification documents before submitting.");
+    if (!photoId.uploaded || !proofOfAddress.uploaded || !cv.uploaded) {
+      setGlobalError("Please upload your photo ID, proof of address, and CV before submitting.");
       return;
     }
 
     setSubmitting(true);
-    const result = await saveTutorOnboardingAction({
-      dbsLetterUrl: dbs.url,
-      photoIdUrl: photoId.url,
-      proofOfAddressUrl: proofOfAddress.url,
-    });
+    const result = await saveTutorOnboardingAction();
     setSubmitting(false);
 
     if (!result.success) {
@@ -118,26 +142,39 @@ export function OnboardingUploads({
     onSuccess?.();
   }
 
-  const allUploaded = Boolean(dbs.url && photoId.url && proofOfAddress.url);
+  const documents: Record<TutorDocumentType, DocState> = {
+    photoId,
+    proofOfAddress,
+    cv,
+  };
+  const allUploaded = TUTOR_DOCUMENT_TYPES.every((type) => documents[type].uploaded);
+  const anyUploading = TUTOR_DOCUMENT_TYPES.some((type) => documents[type].uploading);
+
+  if (isVerified) {
+    return (
+      <div className={styles.wizardCard}>
+        <div className={styles.successCard}>
+          <h2 className={styles.wizardTitle}>Verification complete</h2>
+          <p className={styles.wizardSubtitle}>
+            Verification documents are private and available only to authorized reviewers. They are scheduled for
+            deletion 48 hours after a decision; daily processing may take up to about 72 hours.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (submitted) {
     return (
       <div className={styles.wizardCard}>
         <div className={styles.successCard}>
-          <div className={styles.successIcon} aria-hidden="true">
-            🛡️
-          </div>
-          <h2 className={styles.wizardTitle}>Documents Received!</h2>
+          <h2 className={styles.wizardTitle}>Documents submitted</h2>
           <p className={styles.wizardSubtitle}>
-            Your DBS certificate, photo ID, and proof of address have been securely submitted for compliance review.
+            Your files are private and available only to authorized verification reviewers. Once a decision is
+            recorded, they are scheduled for deletion after 48 hours; daily processing may take up to about 72 hours.
           </p>
           <div className={styles.noticeBanner} style={{ marginTop: "1.5rem" }}>
-            <span className={styles.noticeIcon} aria-hidden="true">
-              🔒
-            </span>
-            <div>
-              <strong>Read-Only Lock Active:</strong> For child safety compliance, your tutor workspace remains in a read-only lock state until a WiselyFox Administrator verifies your credentials.
-            </div>
+            Your tutor workspace remains restricted until an authorized reviewer approves your profile.
           </div>
         </div>
       </div>
@@ -147,203 +184,90 @@ export function OnboardingUploads({
   return (
     <div className={styles.wizardCard}>
       <header className={styles.wizardHeader}>
-        <h2 className={styles.wizardTitle}>Tutor Safety Verification</h2>
+        <h2 className={styles.wizardTitle}>Tutor verification documents</h2>
         <p className={styles.wizardSubtitle}>
-          To protect children on WiselyFox, all tutors must provide three verified background check documents before accessing marketplaces or assigning lessons.
+          Upload a photo ID, proof of address, and CV for review. DBS is not required.
         </p>
       </header>
 
       <div className={styles.noticeBanner}>
-        <span className={styles.noticeIcon} aria-hidden="true">
-          ℹ️
-        </span>
-        <div>
-          <strong>Mandatory Compliance:</strong> All accounts remain locked in read-only mode until manual Admin review is completed. Accepted formats: PDF, PNG, JPEG (up to 10MB).
-        </div>
+        Files are stored privately and can be viewed only by authorized verification reviewers. They are scheduled
+        for deletion 48 hours after a decision; daily processing may take up to about 72 hours.
       </div>
 
       {globalError && <div className={styles.errorMessage} role="alert">{globalError}</div>}
 
       <form onSubmit={handleSubmit}>
         <div className={styles.documentsGrid}>
-          {/* Document 1: DBS Certificate */}
-          <div
-            className={[
-              styles.docItem,
-              dragOverKey === "dbs" ? styles.docItemDragging : "",
-              dbs.url ? styles.docItemUploaded : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOverKey("dbs");
-            }}
-            onDragLeave={() => setDragOverKey(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOverKey(null);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void handleFileUpload(file, "dbs");
-            }}
-          >
-            <div className={styles.docHeader}>
-              <span className={styles.docLabel}>
-                <span>📄</span> 1. Official DBS Certificate Letter
-              </span>
-              <span
+          {TUTOR_DOCUMENT_TYPES.map((docType) => {
+            const details = documentDetails[docType];
+            const state = documents[docType];
+            return (
+              <div
+                key={docType}
                 className={[
-                  styles.docStatusBadge,
-                  dbs.url ? styles.docStatusUploaded : "",
+                  styles.docItem,
+                  dragOverKey === docType ? styles.docItemDragging : "",
+                  state.uploaded ? styles.docItemUploaded : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragOverKey(docType);
+                }}
+                onDragLeave={() => setDragOverKey(null)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragOverKey(null);
+                  const file = event.dataTransfer.files?.[0];
+                  if (file) void handleFileUpload(file, docType);
+                }}
               >
-                {dbs.uploading ? "Uploading..." : dbs.url ? "✓ Attached" : "Required"}
-              </span>
-            </div>
-            <p className={styles.docDesc}>
-              Enhanced DBS check certificate or official update service certificate issued within the UK.
-            </p>
-            <div className={styles.dropZoneAction}>
-              <label className={styles.uploadTriggerBtn}>
-                <span>{dbs.url ? "Change File" : "Choose File / Drop"}</span>
-                <input
-                  type="file"
-                  className={styles.fileInput}
-                  accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleFileUpload(file, "dbs");
-                  }}
-                />
-              </label>
-              {dbs.name && <span className={styles.fileName}>{dbs.name}</span>}
-            </div>
-            {dbs.error && <p className={styles.errorMessage}>{dbs.error}</p>}
-          </div>
-
-          {/* Document 2: Government Photo ID */}
-          <div
-            className={[
-              styles.docItem,
-              dragOverKey === "photoId" ? styles.docItemDragging : "",
-              photoId.url ? styles.docItemUploaded : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOverKey("photoId");
-            }}
-            onDragLeave={() => setDragOverKey(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOverKey(null);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void handleFileUpload(file, "photoId");
-            }}
-          >
-            <div className={styles.docHeader}>
-              <span className={styles.docLabel}>
-                <span>🪪</span> 2. Government Photo ID
-              </span>
-              <span
-                className={[
-                  styles.docStatusBadge,
-                  photoId.url ? styles.docStatusUploaded : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                {photoId.uploading ? "Uploading..." : photoId.url ? "✓ Attached" : "Required"}
-              </span>
-            </div>
-            <p className={styles.docDesc}>
-              Valid Passport or UK Driver’s Licence photo with matching legal name.
-            </p>
-            <div className={styles.dropZoneAction}>
-              <label className={styles.uploadTriggerBtn}>
-                <span>{photoId.url ? "Change File" : "Choose File / Drop"}</span>
-                <input
-                  type="file"
-                  className={styles.fileInput}
-                  accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleFileUpload(file, "photoId");
-                  }}
-                />
-              </label>
-              {photoId.name && <span className={styles.fileName}>{photoId.name}</span>}
-            </div>
-            {photoId.error && <p className={styles.errorMessage}>{photoId.error}</p>}
-          </div>
-
-          {/* Document 3: Proof of Address */}
-          <div
-            className={[
-              styles.docItem,
-              dragOverKey === "proofOfAddress" ? styles.docItemDragging : "",
-              proofOfAddress.url ? styles.docItemUploaded : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOverKey("proofOfAddress");
-            }}
-            onDragLeave={() => setDragOverKey(null)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOverKey(null);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void handleFileUpload(file, "proofOfAddress");
-            }}
-          >
-            <div className={styles.docHeader}>
-              <span className={styles.docLabel}>
-                <span>🏠</span> 3. Proof of Address Document
-              </span>
-              <span
-                className={[
-                  styles.docStatusBadge,
-                  proofOfAddress.url ? styles.docStatusUploaded : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                {proofOfAddress.uploading ? "Uploading..." : proofOfAddress.url ? "✓ Attached" : "Required"}
-              </span>
-            </div>
-            <p className={styles.docDesc}>
-              Recent utility bill, council tax statement, or bank statement dated within the last 3 months.
-            </p>
-            <div className={styles.dropZoneAction}>
-              <label className={styles.uploadTriggerBtn}>
-                <span>{proofOfAddress.url ? "Change File" : "Choose File / Drop"}</span>
-                <input
-                  type="file"
-                  className={styles.fileInput}
-                  accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleFileUpload(file, "proofOfAddress");
-                  }}
-                />
-              </label>
-              {proofOfAddress.name && <span className={styles.fileName}>{proofOfAddress.name}</span>}
-            </div>
-            {proofOfAddress.error && <p className={styles.errorMessage}>{proofOfAddress.error}</p>}
-          </div>
+                <div className={styles.docHeader}>
+                  <span className={styles.docLabel}>{details.label}</span>
+                  <span
+                    className={[
+                      styles.docStatusBadge,
+                      state.uploaded ? styles.docStatusUploaded : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    {state.uploading ? "Uploading..." : state.uploaded ? "Attached" : "Required"}
+                  </span>
+                </div>
+                <p className={styles.docDesc}>{details.description}</p>
+                <div className={styles.dropZoneAction}>
+                  <label className={styles.uploadTriggerBtn}>
+                    <span>{state.uploaded ? "Replace file" : "Choose file or drop here"}</span>
+                    <input
+                      type="file"
+                      className={styles.fileInput}
+                      accept={details.accept}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void handleFileUpload(file, docType);
+                        event.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {(state.name || state.uploaded) && (
+                    <span className={styles.fileName}>{state.name ?? "File attached"}</span>
+                  )}
+                </div>
+                {state.error && <p className={styles.errorMessage} role="alert">{state.error}</p>}
+              </div>
+            );
+          })}
         </div>
 
         <button
           type="submit"
           className={styles.submitBtn}
-          disabled={!allUploaded || submitting}
+          disabled={!allUploaded || anyUploading || submitting}
         >
-          {submitting ? "Submitting for Verification..." : "Submit Verification Documents"}
+          {submitting ? "Submitting for review..." : "Submit verification documents"}
         </button>
       </form>
     </div>

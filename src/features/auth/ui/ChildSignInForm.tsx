@@ -4,10 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button, Input, Card, Alert } from "@/shared/ui";
 import { signInChild } from "@/features/auth/actions/auth.actions";
-import {
-  DEMO_CHILD_ACCESS_CODE,
-  DEMO_CHILD_PIN,
-} from "@/shared/lib/demo-credentials";
 import styles from "./auth.module.css";
 
 export function ChildSignInForm({
@@ -53,9 +49,6 @@ export function ChildSignInForm({
           </Alert>
         )}
         {error && <Alert variant="error">{error}</Alert>}
-        <Alert variant="info" title="Demo learner">
-          Access code: {DEMO_CHILD_ACCESS_CODE}, PIN: {DEMO_CHILD_PIN}
-        </Alert>
         <form className={`${styles.form} ${styles.childForm}`} onSubmit={handleSubmit}>
           <div className={styles.fieldAccessCode}>
             <Input

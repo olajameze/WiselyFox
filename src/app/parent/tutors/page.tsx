@@ -54,7 +54,7 @@ export default async function ParentTutorsPage() {
                 </div>
 
                 <p className={styles.meta} style={{ fontWeight: 600 }}>
-                  Hourly Rate: £{rateFormatted}/hr {tutor.acceptsDeposits ? "• Accepts Session Deposits" : ""}
+                  Hourly Rate: £{rateFormatted}/hr
                 </p>
 
                 <div className={styles.childActions} style={{ marginTop: "1rem" }}>

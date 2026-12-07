@@ -1,24 +1,35 @@
-/* WiselyFox service worker: offline shell + push notifications */
-const CACHE = "wiselyfox-v6";
+/* WiselyFox service worker: public static assets + push notifications */
+const CACHE = "wiselyfox-pwa-v7";
+const APP_CACHE_PATTERN = /^wiselyfox-(?:v\d+|pwa-v\d+)$/;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [
-  "/",
   OFFLINE_URL,
-  "/login",
-  "/sign-in",
-  "/learn/offline",
-  "/learn/rewards",
   "/icons/icon.svg",
+  "/icons/icon-maskable.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png",
   "/apple-touch-icon.png",
+  "/apple-touch-icon.svg",
   "/favicon.ico",
+  "/favicon-32.png",
+  "/manifest.json",
 ];
+const STATIC_PATHS = new Set([
+  OFFLINE_URL,
+  "/apple-touch-icon.png",
+  "/apple-touch-icon.svg",
+  "/favicon.ico",
+  "/favicon-32.png",
+  "/manifest.json",
+]);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(PRECACHE))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -26,7 +37,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE && APP_CACHE_PATTERN.test(key))
+            .map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -38,62 +55,50 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  const isNavigate = event.request.mode === "navigate";
   const isStatic =
     url.pathname.startsWith("/icons/") ||
-    url.pathname.endsWith(".svg") ||
-    url.pathname.endsWith(".png") ||
-    url.pathname.endsWith(".ico");
+    url.pathname.startsWith("/_next/static/") ||
+    STATIC_PATHS.has(url.pathname);
 
   if (isStatic) {
     event.respondWith(
-      caches.match(event.request).then(
-        (cached) =>
-          cached ||
-          fetch(event.request).then((response) => {
-            if (response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-            }
-            return response;
-          }),
+      caches.open(CACHE).then((cache) =>
+        cache.match(event.request).then(
+          (cached) =>
+            cached ||
+            fetch(event.request).then((response) => {
+              if (response.ok && response.type !== "opaque") {
+                event.waitUntil(
+                  caches
+                    .open(CACHE)
+                    .then((assetCache) => assetCache.put(event.request, response.clone())),
+                );
+              }
+              return response;
+            }),
+        ),
       ),
     );
     return;
   }
 
+  if (event.request.mode !== "navigate") return;
+
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (
-          response.ok &&
-          (isNavigate ||
-            url.pathname.startsWith("/learn") ||
-            url.pathname.startsWith("/parent") ||
-            url.pathname.startsWith("/admin") ||
-            url.pathname.startsWith("/tutor"))
-        ) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(async () => {
-        const cached = await caches.match(event.request);
-        if (cached) return cached;
-        if (isNavigate) {
-          const offlineLearn = await caches.match("/learn/offline");
-          if (offlineLearn && url.pathname.startsWith("/learn")) return offlineLearn;
-          const offline = await caches.match(OFFLINE_URL);
-          if (offline) return offline;
-        }
-        return Response.error();
-      }),
+    fetch(event.request).catch(async () => {
+      const cache = await caches.open(CACHE);
+      const offline = await cache.match(OFFLINE_URL);
+      return offline || Response.error();
+    }),
   );
 });
 
 self.addEventListener("push", (event) => {
-  let payload = { title: "WiselyFox", body: "You have a new notification.", url: "/parent/notifications" };
+  let payload = {
+    title: "WiselyFox",
+    body: "You have a new notification.",
+    url: "/parent/notifications",
+  };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {

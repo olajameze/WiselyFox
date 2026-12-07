@@ -42,6 +42,48 @@ export async function grantTutorStudentAccess(input: {
   });
 }
 
+export async function grantTutorStudentAccessForBooking(input: {
+  tutorProfileId: string;
+  childId: string;
+  parentId: string;
+  learnerAlias: string;
+  bookingId: string;
+}): Promise<TutorStudentAccess> {
+  return prisma.$transaction(async (transaction) => {
+    const where = {
+      tutorProfileId_childId: {
+        tutorProfileId: input.tutorProfileId,
+        childId: input.childId,
+      },
+    };
+    const existing = await transaction.tutorStudentAccess.findUnique({ where });
+    if (existing?.bookingId === input.bookingId) return existing;
+
+    return transaction.tutorStudentAccess.upsert({
+      where,
+      create: {
+        tutorProfileId: input.tutorProfileId,
+        childId: input.childId,
+        parentId: input.parentId,
+        learnerAlias: input.learnerAlias,
+        source: TutorStudentAccessSource.BOOKING,
+        bookingId: input.bookingId,
+        status: TutorStudentAccessStatus.ACTIVE,
+        grantedAt: new Date(),
+        revokedAt: null,
+      },
+      update: {
+        learnerAlias: input.learnerAlias,
+        source: TutorStudentAccessSource.BOOKING,
+        bookingId: input.bookingId,
+        status: TutorStudentAccessStatus.ACTIVE,
+        grantedAt: new Date(),
+        revokedAt: null,
+      },
+    });
+  });
+}
+
 export async function revokeTutorStudentAccess(accessId: string, parentId: string) {
   const access = await prisma.tutorStudentAccess.findFirst({
     where: { id: accessId, parentId },

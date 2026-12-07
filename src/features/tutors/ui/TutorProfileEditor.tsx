@@ -8,7 +8,6 @@ import {
 } from "@/features/tutors/actions/tutor-profile.actions";
 import { startTutorStripeOnboarding } from "@/features/tutors/actions/tutor-booking.actions";
 import { TutorPhotoUpload } from "./TutorPhotoUpload";
-import { TutorCvUpload } from "./TutorCvUpload";
 import { parseJsonArray } from "@/features/tutors/services/tutor-profile.service";
 import { Button, Alert, Badge } from "@/shared/ui";
 import styles from "./tutor.module.css";
@@ -17,8 +16,23 @@ import type { TutorProfile } from "@prisma/client";
 const SUBJECT_OPTIONS = ["Maths", "English", "Science", "History", "Geography", "Computing", "Languages"];
 const AGE_BAND_OPTIONS = ["5-7", "8-10", "11-13", "14-16", "17-19"];
 
+type TutorProfileEditorData = Pick<
+  TutorProfile,
+  | "headline"
+  | "bio"
+  | "experienceSummary"
+  | "subjects"
+  | "ageBands"
+  | "qualifications"
+  | "hourlyRatePence"
+  | "verificationStatus"
+  | "published"
+  | "profilePhotoUrl"
+  | "stripeAccountId"
+>;
+
 type Props = {
-  tutor: TutorProfile;
+  tutor: TutorProfileEditorData;
 };
 
 export function TutorProfileEditor({ tutor }: Props) {
@@ -50,8 +64,6 @@ export function TutorProfileEditor({ tutor }: Props) {
         .map((q) => q.trim())
         .filter(Boolean),
       hourlyRatePence: Math.round(Number(fd.get("hourlyRate")) * 100),
-      acceptsDeposits: fd.get("acceptsDeposits") === "on",
-      depositPercent: fd.get("acceptsDeposits") === "on" ? Number(fd.get("depositPercent")) : undefined,
     });
     setLoading(false);
     if (!result.success) {
@@ -86,7 +98,6 @@ export function TutorProfileEditor({ tutor }: Props) {
       </p>
 
       <TutorPhotoUpload currentPhotoUrl={tutor.profilePhotoUrl} />
-      <TutorCvUpload currentCvUrl={tutor.cvUrl} />
 
       <form className={styles.form} onSubmit={handleSave}>
         {error && <Alert variant="error">{error}</Alert>}
@@ -149,21 +160,9 @@ export function TutorProfileEditor({ tutor }: Props) {
             required
           />
         </div>
-        <label className={styles.checkboxRow}>
-          <input type="checkbox" name="acceptsDeposits" defaultChecked={tutor.acceptsDeposits} />
-          <span>Accept deposits</span>
-        </label>
-        <div className={styles.field}>
-          <label htmlFor="depositPercent">Deposit percent</label>
-          <input
-            id="depositPercent"
-            name="depositPercent"
-            type="number"
-            min={10}
-            max={50}
-            defaultValue={tutor.depositPercent ?? 25}
-          />
-        </div>
+        <p className={styles.meta}>
+          Full payment is required for now. Deposits are unavailable until balance and cancellation policies are defined.
+        </p>
         <Button type="submit" disabled={loading}>
           {loading ? "Saving…" : "Save profile"}
         </Button>

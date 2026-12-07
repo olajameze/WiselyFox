@@ -105,7 +105,7 @@ export async function approveProposalAndCheckoutAction(
   await assertHouseholdAccess(child.id, user.id);
 
   // Mark the proposal as approved. The platform earns nothing from the parent;
-  // tutors pay the 5% platform fee when they receive payment for sessions.
+  // tutors pay the 2% platform commission when they receive payment for sessions.
   await prisma.tutorProposal.update({
     where: { id: proposal.id },
     data: { status: ProposalStatus.APPROVED_AND_PAID },

@@ -1,4 +1,4 @@
-import { TUTOR_FEE_COPY } from "@/features/tutors/lib/tutor-consent";
+import { TUTOR_FEE_COPY, TUTOR_FEE_PERCENT } from "@/features/tutors/lib/tutor-consent";
 import styles from "./tutor.module.css";
 
 type Props = {
@@ -23,7 +23,10 @@ export function TutorFeeDisclosure({ feeAccepted, onFeeAcceptedChange, id = "fee
           onChange={(e) => onFeeAcceptedChange(e.target.checked)}
           required
         />
-        <span>I understand and accept the 5% platform fee on all payments and deposits.</span>
+        <span>
+          I understand the {TUTOR_FEE_PERCENT}% platform commission and connected-account Stripe
+          processing fees described above.
+        </span>
       </label>
     </div>
   );

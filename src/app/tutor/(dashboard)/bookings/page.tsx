@@ -1,8 +1,34 @@
 import { requireTutorProfile } from "@/shared/lib/permissions";
 import { prisma } from "@/shared/lib/prisma";
 import { formatPence } from "@/features/tutors/lib/tutor-fee";
+import { TUTOR_FEE_PERCENT } from "@/features/tutors/lib/tutor-consent";
 import { Card, Badge } from "@/shared/ui";
 import styles from "@/features/tutors/ui/tutor.module.css";
+
+function getBookingStatusLabel(status: string) {
+  switch (status) {
+    case "PENDING_PAYMENT":
+      return "Awaiting payment";
+    case "PAYMENT_FAILED":
+      return "Payment failed";
+    case "DEPOSIT_PAID":
+      return "Deposit paid";
+    case "PAID":
+    case "COMPLETED":
+      return "Paid";
+    default:
+      return status.replace(/_/g, " ").toLowerCase();
+  }
+}
+
+function getBookingStatusVariant(status: string): "danger" | "default" | "success" | "warning" {
+  if (status === "PAYMENT_FAILED") return "danger";
+  if (status === "PAID" || status === "COMPLETED" || status === "DEPOSIT_PAID") {
+    return "success";
+  }
+  if (status === "PENDING_PAYMENT") return "warning";
+  return "default";
+}
 
 export default async function TutorBookingsPage() {
   const { tutor } = await requireTutorProfile();
@@ -13,16 +39,24 @@ export default async function TutorBookingsPage() {
     take: 50,
   });
 
-  const totalGrossPence = bookings.reduce((sum, b) => sum + b.amountPence, 0);
-  const totalFeesPence = bookings.reduce((sum, b) => sum + b.platformFeePence, 0);
-  const totalNetPence = totalGrossPence - totalFeesPence;
+  const paidBookings = bookings.filter(
+    (booking) =>
+      booking.status === "DEPOSIT_PAID" ||
+      booking.status === "PAID" ||
+      booking.status === "COMPLETED",
+  );
+  const totalAfterCommissionPence = paidBookings.reduce((sum, booking) => {
+    const paidAmount =
+      booking.status === "DEPOSIT_PAID" ? booking.depositPence ?? 0 : booking.amountPence;
+    return sum + paidAmount - booking.platformFeePence;
+  }, 0);
 
   return (
     <div className={styles.dashboard}>
       <header className={styles.pageHeader}>
         <h1>Session Bookings &amp; Earnings</h1>
         <p className={styles.pageSubtitle}>
-          View parent session requests, confirmed bookings, deposit transactions, and net payouts.
+          View booking payments and the platform commission recorded for each successful charge.
         </p>
       </header>
 
@@ -30,26 +64,27 @@ export default async function TutorBookingsPage() {
       <div className={styles.tutorKpiGrid} style={{ marginBottom: "1.5rem" }}>
         <Card className={styles.tutorKpiCard}>
           <div className={styles.tutorKpiMeta}>
-            <span className={styles.tutorKpiLabel}>Net Payout Earnings</span>
+            <span className={styles.tutorKpiLabel}>Recent payments after commission</span>
             <span className={`${styles.tutorKpiValue} ${styles.tutorKpiEarnings}`}>
-              {formatPence(totalNetPence)}
+              {formatPence(totalAfterCommissionPence)}
             </span>
+            <span className={styles.meta}>Before Stripe processing fees</span>
           </div>
           <span className={styles.tutorKpiIcon}>💰</span>
         </Card>
 
         <Card className={styles.tutorKpiCard}>
           <div className={styles.tutorKpiMeta}>
-            <span className={styles.tutorKpiLabel}>Completed Sessions</span>
-            <span className={styles.tutorKpiValue}>{bookings.length}</span>
+            <span className={styles.tutorKpiLabel}>Paid bookings in recent records</span>
+            <span className={styles.tutorKpiValue}>{paidBookings.length}</span>
           </div>
           <span className={styles.tutorKpiIcon}>✅</span>
         </Card>
 
         <Card className={styles.tutorKpiCard}>
           <div className={styles.tutorKpiMeta}>
-            <span className={styles.tutorKpiLabel}>Platform Fee Rate</span>
-            <span className={styles.tutorKpiValue}>5%</span>
+            <span className={styles.tutorKpiLabel}>Current platform commission</span>
+            <span className={styles.tutorKpiValue}>{TUTOR_FEE_PERCENT}%</span>
           </div>
           <span className={styles.tutorKpiIcon}>🛡️</span>
         </Card>
@@ -66,43 +101,55 @@ export default async function TutorBookingsPage() {
               <thead>
                 <tr>
                   <th>Booking Date</th>
-                  <th>Session Gross</th>
-                  <th>5% Platform Fee</th>
-                  <th>Net Payout</th>
+                  <th>Booking total</th>
+                  <th>Amount paid</th>
+                  <th>Recorded commission</th>
+                  <th>After commission*</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {bookings.map((b) => (
-                  <tr key={b.id}>
-                    <td>{b.createdAt.toLocaleDateString("en-GB")}</td>
-                    <td>
-                      <strong>{formatPence(b.amountPence)}</strong>
-                    </td>
-                    <td style={{ color: "var(--color-text-muted)" }}>
-                      -{formatPence(b.platformFeePence)}
-                    </td>
-                    <td style={{ color: "#059669", fontWeight: 700 }}>
-                      {formatPence(b.amountPence - b.platformFeePence)}
-                    </td>
-                    <td>
-                      <Badge
-                        variant={
-                          b.status === "COMPLETED" || b.status === "CONFIRMED"
-                            ? "success"
-                            : b.status === "DEPOSIT_PAID"
-                              ? "warning"
-                              : "default"
-                        }
-                      >
-                        {b.status}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
+                {bookings.map((booking) => {
+                  const paidAmount =
+                    booking.status === "DEPOSIT_PAID"
+                      ? booking.depositPence ?? 0
+                      : booking.status === "PAID" || booking.status === "COMPLETED"
+                        ? booking.amountPence
+                        : null;
+
+                  return (
+                    <tr key={booking.id}>
+                      <td>{booking.createdAt.toLocaleDateString("en-GB")}</td>
+                      <td>
+                        <strong>{formatPence(booking.amountPence)}</strong>
+                      </td>
+                      <td>{paidAmount === null ? "—" : formatPence(paidAmount)}</td>
+                      <td>
+                        {paidAmount === null
+                          ? "—"
+                          : `-${formatPence(booking.platformFeePence)}`}
+                      </td>
+                      <td>
+                        {paidAmount === null
+                          ? "—"
+                          : formatPence(paidAmount - booking.platformFeePence)}
+                      </td>
+                      <td>
+                        <Badge variant={getBookingStatusVariant(booking.status)}>
+                          {getBookingStatusLabel(booking.status)}
+                        </Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+        )}
+        {bookings.length > 0 && (
+          <p className={styles.meta}>
+            *Recent records only. Amount after recorded platform commission; Stripe processing fees are not deducted here.
+          </p>
         )}
       </Card>
     </div>

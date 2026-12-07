@@ -3,22 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { signIn as nextAuthSignIn } from "next-auth/react";
-import { Input, Alert } from "@/shared/ui";
+import { Input } from "@/shared/ui";
 import { PasswordField } from "@/shared/ui/PasswordField/PasswordField";
 import {
   signInWithEmail,
   signInChild,
 } from "@/features/auth/actions/auth.actions";
-import {
-  DEMO_CHILD_ACCESS_CODE,
-  DEMO_CHILD_PIN,
-  DEMO_PARENT_EMAIL,
-  DEMO_PARENT_PASSWORD,
-  DEMO_TUTOR_EMAIL,
-  DEMO_TUTOR_PASSWORD,
-  DEMO_SUPERADMIN_EMAIL,
-  DEMO_SUPERADMIN_PASSWORD,
-} from "@/shared/lib/demo-credentials";
 import type { LoginRole } from "./LoginStepOne";
 import styles from "./LoginStepTwo.module.css";
 
@@ -36,43 +26,6 @@ const ROLE_LABEL: Record<LoginRole, string> = {
 };
 
 const PIN_DIGITS = 4;
-
-function DemoCredentials({ role }: { role: LoginRole }) {
-  if (process.env.NODE_ENV !== 'development') {
-    return null;
-  }
-
-  switch (role) {
-    case "learner":
-      return null;
-    case "student":
-      return (
-        <Alert variant="info" title="Demo Learner">
-          Access code: {DEMO_CHILD_ACCESS_CODE}, PIN: {DEMO_CHILD_PIN}
-        </Alert>
-      );
-    case "parent":
-      return (
-        <Alert variant="info" title="Demo Parent & Super Admin">
-          <div>
-            <strong>Parent:</strong> Email: {DEMO_PARENT_EMAIL}, Password: {DEMO_PARENT_PASSWORD}
-          </div>
-          <hr style={{ margin: "8px 0", borderColor: "rgba(0,0,0,0.12)" }} />
-          <div>
-            <strong>Super Admin:</strong> Email: {DEMO_SUPERADMIN_EMAIL}, Password: {DEMO_SUPERADMIN_PASSWORD}
-          </div>
-        </Alert>
-      );
-    case "tutor":
-      return (
-        <Alert variant="info" title="Demo Tutor">
-          Email: {DEMO_TUTOR_EMAIL}, Password: {DEMO_TUTOR_PASSWORD}
-        </Alert>
-      );
-    default:
-      return null;
-  }
-}
 
 export function LoginStepTwo({ role, callbackUrl, onBack }: LoginStepTwoProps) {
   const [error, setError] = useState("");
@@ -153,8 +106,6 @@ export function LoginStepTwo({ role, callbackUrl, onBack }: LoginStepTwoProps) {
           {error}
         </p>
       )}
-
-      <DemoCredentials role={role} />
 
       <form className={styles.form} onSubmit={handleSubmit}>
         {isStudent ? (

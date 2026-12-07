@@ -2,6 +2,8 @@
 
 WiselyFox is ready for **guided family beta testing**. Billing is disabled in pilot mode, no card, no Stripe charges.
 
+Demo accounts are for local/test databases only. The seed script refuses to run when `NODE_ENV` or `VERCEL_ENV` is `production`; never point it at production data.
+
 ## Quick start (local)
 
 ```bash
@@ -18,13 +20,9 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Demo accounts (pre-seeded)
+## Demo accounts (local/test only)
 
-| Role | How to sign in | Credentials |
-|------|----------------|-------------|
-| **Parent** | [Sign in](http://localhost:3000/sign-in) | `parent@demo.wiselyfox.test` / `demo123456` |
-| **Child** | [Child sign-in](http://localhost:3000/child-sign-in) | Access code `wfox-demo-alex` / PIN `1234` |
-| **Admin** | [Sign in](http://localhost:3000/sign-in) | `admin@wiselyfox.test` / `admin123456` |
+The local seed creates demo parent, learner, tutor, and administrator accounts. Their test-only sign-in values are defined in [`src/shared/lib/demo-credentials.ts`](../src/shared/lib/demo-credentials.ts); do not reuse them for any deployed account.
 
 New families can also **create their own parent account** at `/sign-up`, no payment required during the pilot.
 

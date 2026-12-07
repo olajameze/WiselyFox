@@ -71,8 +71,11 @@ enum TutorVerificationStatus {
 
 enum TutorBookingStatus {
   INQUIRY
+  PENDING_PAYMENT
+  PAYMENT_FAILED
   CONFIRMED
   DEPOSIT_PAID
+  PAID
   COMPLETED
   CANCELLED
   REFUNDED
@@ -558,10 +561,14 @@ model TutorProfile {
   experienceSummary  String                  @default("")
   hourlyRatePence    Int                     @default(0)
   profilePhotoUrl    String?
-  cvUrl              String?
-  dbsLetterUrl       String?
-  photoIdUrl         String?
-  proofOfAddressUrl  String?
+  cvBlobPath         String?
+  photoIdBlobPath    String?
+  proofOfAddressBlobPath String?
+  verificationDecisionAt DateTime?
+  legacyCvUrl        String?                 @map("cvUrl")
+  legacyDbsLetterUrl String?                 @map("dbsLetterUrl")
+  legacyPhotoIdUrl   String?                 @map("photoIdUrl")
+  legacyProofOfAddressUrl String?            @map("proofOfAddressUrl")
   isVerified         Boolean                 @default(false)
   dateOfBirth        DateTime?
   ageVerifiedAt      DateTime?
@@ -629,7 +636,7 @@ model TutorBooking {
   platformFeePence      Int                @default(0)
   stripePaymentIntentId String?
   status                TutorBookingStatus @default(INQUIRY)
-  autoShareProgress     Boolean            @default(true)
+  autoShareProgress     Boolean            @default(false)
   learnerAlias          String?
   feeTermsVersion       String?
   notes                 String?

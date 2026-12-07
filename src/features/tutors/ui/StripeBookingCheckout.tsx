@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { loadStripe } from "@stripe/stripe-js";
+import { formatPence } from "@/features/tutors/lib/tutor-fee";
 import styles from "./tutor.module.css";
 
 function getStripeAppearance() {
@@ -30,11 +31,16 @@ function getStripeAppearance() {
   };
 }
 
-function CheckoutForm({ clientSecret }: { clientSecret: string }) {
-  void clientSecret;
+type CheckoutDetails = {
+  clientSecret: string;
+  bookingAmountPence: number;
+  chargeAmountPence: number;
+};
+
+function CheckoutForm({ bookingAmountPence, chargeAmountPence }: CheckoutDetails) {
   const stripe = useStripe();
   const elements = useElements();
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ kind: "error" | "info"; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -43,53 +49,68 @@ function CheckoutForm({ clientSecret }: { clientSecret: string }) {
 
     setSubmitting(true);
     setStatus(null);
+    try {
+      const { error, paymentIntent } = await stripe.confirmPayment({
+        elements,
+        confirmParams: { return_url: window.location.href },
+        redirect: "if_required",
+      });
 
-    const { error, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      confirmParams: { return_url: window.location.href },
-      redirect: "if_required",
-    });
+      if (error) {
+        setStatus({
+          kind: "error",
+          message: error.message ?? "Payment could not be completed. Please check your details and try again.",
+        });
+        return;
+      }
 
-    if (error) {
-      setStatus(error.message ?? "Payment could not be completed.");
+      setStatus({
+        kind: "info",
+        message:
+          paymentIntent?.status === "succeeded"
+            ? "Payment received. Booking confirmation is processing."
+            : "Payment is processing. We will update the booking when Stripe confirms it.",
+      });
+    } catch {
+      setStatus({
+        kind: "error",
+        message: "Payment could not be completed. Please check your connection and try again.",
+      });
+    } finally {
       setSubmitting(false);
-      return;
     }
-
-    if (paymentIntent?.status === "succeeded") {
-      setStatus("Payment received. Your booking is now secured.");
-    } else {
-      setStatus("Payment is pending confirmation.");
-    }
-
-    setSubmitting(false);
   }
 
   return (
     <form className={styles.form} onSubmit={handleSubmit}>
       <div className={styles.paymentPanel}>
-        <p className={styles.meta}>Complete the secure Stripe payment to finalize the booking.</p>
+        <p className={styles.meta}>
+          Session total: {formatPence(bookingAmountPence)}. Due now: {formatPence(chargeAmountPence)}.
+        </p>
         <PaymentElement />
       </div>
-      {status && <p className={styles.meta}>{status}</p>}
+      {status && (
+        <p className={styles.meta} role={status.kind === "error" ? "alert" : "status"}>
+          {status.message}
+        </p>
+      )}
       <button type="submit" className={styles.primaryButton} disabled={!stripe || submitting}>
-        {submitting ? "Processing…" : "Confirm payment"}
+        {submitting ? "Processing payment…" : `Pay ${formatPence(chargeAmountPence)}`}
       </button>
     </form>
   );
 }
 
-export function StripeBookingCheckout({ clientSecret }: { clientSecret: string }) {
-  const [stripePromise, setStripePromise] = useState<Promise<Stripe | null> | null>(null);
-
-  useEffect(() => {
+export function StripeBookingCheckout({
+  clientSecret,
+  stripeAccountId,
+  bookingAmountPence,
+  chargeAmountPence,
+}: CheckoutDetails & { stripeAccountId: string }) {
+  const stripePromise = useMemo(() => {
     const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-    if (!key) {
-      setStripePromise(null);
-      return;
-    }
-    setStripePromise(loadStripe(key));
-  }, []);
+    return key ? loadStripe(key, { stripeAccount: stripeAccountId }) : null;
+  }, [stripeAccountId]);
 
   const options = useMemo(
     () => ({
@@ -100,12 +121,16 @@ export function StripeBookingCheckout({ clientSecret }: { clientSecret: string }
   );
 
   if (!stripePromise) {
-    return <p className={styles.meta}>Stripe is not configured for checkout in this environment.</p>;
+    return <p className={styles.meta} role="alert">Secure checkout is unavailable. Please try again later.</p>;
   }
 
   return (
     <Elements stripe={stripePromise} options={options}>
-      <CheckoutForm clientSecret={clientSecret} />
+      <CheckoutForm
+        bookingAmountPence={bookingAmountPence}
+        chargeAmountPence={chargeAmountPence}
+        clientSecret={clientSecret}
+      />
     </Elements>
   );
 }

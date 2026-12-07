@@ -1,11 +1,14 @@
 import { prisma } from "@/shared/lib/prisma";
 import { TutorVerificationStatus } from "@prisma/client";
-import { canPublishTutorProfile } from "./tutor-profile.service";
+import { canApproveTutorProfile } from "./tutor-profile.service";
 
 export async function submitTutorForAgeReview(tutorId: string) {
   return prisma.tutorProfile.update({
     where: { id: tutorId },
-    data: { verificationStatus: TutorVerificationStatus.PENDING_AGE_REVIEW },
+    data: {
+      verificationStatus: TutorVerificationStatus.PENDING_AGE_REVIEW,
+      verificationDecisionAt: null,
+    },
   });
 }
 
@@ -40,12 +43,13 @@ export async function approveTutorProfile(tutorId: string, reviewerId: string, n
   const tutor = await prisma.tutorProfile.findUnique({ where: { id: tutorId } });
   if (!tutor) throw new Error("Tutor not found");
 
-  if (!canPublishTutorProfile(tutor)) {
+  if (!canApproveTutorProfile(tutor)) {
     throw new Error(
-      "Tutor is missing required items for publication (photo, age verification, fee terms, safety documents)",
+      "Tutor is not ready for profile approval (review status, photo, age verification, fee terms, CV, photo ID, and proof of address are required)",
     );
   }
 
+  const decisionAt = new Date();
   await prisma.tutorVerification.create({
     data: {
       tutorId,
@@ -61,7 +65,8 @@ export async function approveTutorProfile(tutorId: string, reviewerId: string, n
     data: {
       verificationStatus: TutorVerificationStatus.VERIFIED,
       isVerified: true,
-      verifiedAt: new Date(),
+      verifiedAt: decisionAt,
+      verificationDecisionAt: decisionAt,
       published: true,
     },
   });
@@ -73,6 +78,7 @@ export async function rejectTutorVerification(
   type: "age" | "profile",
   note?: string,
 ) {
+  const decisionAt = new Date();
   await prisma.tutorVerification.create({
     data: {
       tutorId,
@@ -89,11 +95,13 @@ export async function rejectTutorVerification(
       verificationStatus: TutorVerificationStatus.REJECTED,
       isVerified: false,
       published: false,
+      verificationDecisionAt: decisionAt,
     },
   });
 }
 
 export async function suspendTutor(tutorId: string, reviewerId: string, note?: string) {
+  const decisionAt = new Date();
   await prisma.tutorVerification.create({
     data: {
       tutorId,
@@ -101,6 +109,7 @@ export async function suspendTutor(tutorId: string, reviewerId: string, note?: s
       status: "suspended",
       reviewedById: reviewerId,
       metadata: note ?? null,
+      createdAt: decisionAt,
     },
   });
 
@@ -110,6 +119,7 @@ export async function suspendTutor(tutorId: string, reviewerId: string, note?: s
       verificationStatus: TutorVerificationStatus.SUSPENDED,
       isVerified: false,
       published: false,
+      verificationDecisionAt: decisionAt,
     },
   });
 }
@@ -124,7 +134,15 @@ export async function getTutorsPendingReview() {
         ],
       },
     },
-    include: {
+    select: {
+      id: true,
+      headline: true,
+      dateOfBirth: true,
+      profilePhotoUrl: true,
+      verificationStatus: true,
+      cvBlobPath: true,
+      photoIdBlobPath: true,
+      proofOfAddressBlobPath: true,
       user: { select: { email: true, name: true } },
       verifications: { orderBy: { createdAt: "desc" }, take: 3 },
     },

@@ -27,10 +27,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Family pilot testing
 
-See **[docs/FAMILY_TESTING.md](docs/FAMILY_TESTING.md)** for demo credentials, a 30-minute test script, and what is / isn't enabled during the pilot (no real billing).
-
-**Demo parent:** `parent@demo.wiselyfox.test` / `demo123456`  
-**Demo child:** access code `wfox-demo-alex` / PIN `1234`
+See **[docs/FAMILY_TESTING.md](docs/FAMILY_TESTING.md)** for local-only demo setup, a 30-minute test script, and what is / isn't enabled during the pilot (no real billing). Demo data must never be seeded into production.
 
 ## Scripts
 

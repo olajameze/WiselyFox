@@ -14,9 +14,6 @@ export type TutorPublicProfile = {
   qualifications: string;
   hourlyRatePence: number;
   profilePhotoUrl: string | null;
-  cvUrl: string | null;
-  acceptsDeposits: boolean;
-  depositPercent: number | null;
   tutorName: string | null;
 };
 
@@ -48,9 +45,6 @@ export function TutorPublicProfileView({ tutor, hireSection }: Props) {
         </p>
         <p className={styles.pageSubtitle}>
           <strong>{formatPence(tutor.hourlyRatePence)}</strong> per hour
-          {tutor.acceptsDeposits && (
-            <> · Deposits from {tutor.depositPercent ?? 25}% accepted</>
-          )}
         </p>
       </header>
 
@@ -77,16 +71,6 @@ export function TutorPublicProfileView({ tutor, hireSection }: Props) {
           </p>
         )}
       </Card>
-
-      {tutor.cvUrl && (
-        <Card header={<h2>CV</h2>} className={styles.mtLg}>
-          <p>
-            <a href={tutor.cvUrl} target="_blank" rel="noopener noreferrer">
-              View tutor CV (PDF)
-            </a>
-          </p>
-        </Card>
-      )}
 
       {hireSection}
     </div>

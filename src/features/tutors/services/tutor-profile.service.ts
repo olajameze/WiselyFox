@@ -1,5 +1,20 @@
 import { prisma } from "@/shared/lib/prisma";
 import { TutorVerificationStatus } from "@prisma/client";
+import { TUTOR_CONSENT_VERSION } from "@/features/tutors/lib/tutor-consent";
+
+const publicTutorSelect = {
+  id: true,
+  headline: true,
+  bio: true,
+  experienceSummary: true,
+  subjects: true,
+  ageBands: true,
+  qualifications: true,
+  hourlyRatePence: true,
+  profilePhotoUrl: true,
+  stripeAccountId: true,
+  user: { select: { name: true } },
+} as const;
 
 export async function getTutorProfileByUserId(userId: string) {
   return prisma.tutorProfile.findUnique({
@@ -13,10 +28,9 @@ export async function getPublishedTutors() {
     where: {
       published: true,
       verificationStatus: TutorVerificationStatus.VERIFIED,
+      feeTermsVersion: TUTOR_CONSENT_VERSION,
     },
-    include: {
-      user: { select: { name: true } },
-    },
+    select: publicTutorSelect,
     orderBy: { verifiedAt: "desc" },
   });
 }
@@ -27,37 +41,33 @@ export async function getPublishedTutorById(tutorId: string) {
       id: tutorId,
       published: true,
       verificationStatus: TutorVerificationStatus.VERIFIED,
+      feeTermsVersion: TUTOR_CONSENT_VERSION,
     },
-    include: {
-      user: { select: { name: true } },
-    },
+    select: publicTutorSelect,
   });
 }
 
-export function canPublishTutorProfile(tutor: {
+export function canApproveTutorProfile(tutor: {
   profilePhotoUrl: string | null;
   ageVerifiedAt: Date | null;
   feeTermsAcceptedAt: Date | null;
+  feeTermsVersion: string | null;
   verificationStatus: TutorVerificationStatus;
-  dbsLetterUrl?: string | null;
-  photoIdUrl?: string | null;
-  proofOfAddressUrl?: string | null;
-  isVerified?: boolean;
+  cvBlobPath: string | null;
+  photoIdBlobPath: string | null;
+  proofOfAddressBlobPath: string | null;
 }): boolean {
-  // Safety documents are all-or-nothing: if any is supplied, all three are required.
-  const anyDocSupplied = Boolean(
-    tutor.dbsLetterUrl || tutor.photoIdUrl || tutor.proofOfAddressUrl,
-  );
   const hasAllSafetyDocs = Boolean(
-    tutor.dbsLetterUrl && tutor.photoIdUrl && tutor.proofOfAddressUrl,
+    tutor.cvBlobPath && tutor.photoIdBlobPath && tutor.proofOfAddressBlobPath,
   );
 
   return (
+    tutor.verificationStatus === TutorVerificationStatus.PENDING_PROFILE_REVIEW &&
     Boolean(tutor.profilePhotoUrl) &&
     Boolean(tutor.ageVerifiedAt) &&
     Boolean(tutor.feeTermsAcceptedAt) &&
-    tutor.verificationStatus === TutorVerificationStatus.VERIFIED &&
-    (!anyDocSupplied || hasAllSafetyDocs)
+    tutor.feeTermsVersion === TUTOR_CONSENT_VERSION &&
+    hasAllSafetyDocs
   );
 }
 

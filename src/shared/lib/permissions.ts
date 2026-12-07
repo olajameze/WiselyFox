@@ -148,3 +148,43 @@ export async function requireParentForTutors(): Promise<SessionUser> {
   }
   return user;
 }
+
+export async function requireTutorBookingIdentity(): Promise<{
+  user: SessionUser;
+  parentProfileId: string;
+  selfLearnerId: string | null;
+}> {
+  const user = await requireAuth();
+
+  if (user.role === UserRole.PARENT) {
+    const parent = await prisma.parentProfile.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    if (!parent) {
+      throw new AppError("Parent profile required to book a tutor", "FORBIDDEN", 403);
+    }
+
+    return { user, parentProfileId: parent.id, selfLearnerId: null };
+  }
+
+  if (user.role === UserRole.CHILD) {
+    const learner = await prisma.childProfile.findFirst({
+      where: { userId: user.id, parent: { userId: user.id } },
+      select: { id: true, parentId: true },
+    });
+    if (learner) {
+      return {
+        user,
+        parentProfileId: learner.parentId,
+        selfLearnerId: learner.id,
+      };
+    }
+  }
+
+  throw new AppError(
+    "A parent or self-managed adult learner account is required to book a tutor",
+    "FORBIDDEN",
+    403,
+  );
+}

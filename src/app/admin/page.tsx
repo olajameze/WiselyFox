@@ -4,7 +4,6 @@ import { prisma } from "@/shared/lib/prisma";
 import { logAudit } from "@/server/services/audit.service";
 import { Badge } from "@/shared/ui";
 import { FraudReviewActions } from "@/features/admin/ui/FraudReviewActions";
-import { AdminAnalyticsChart } from "@/features/admin/ui/AdminAnalyticsChart";
 import styles from "@/features/admin/ui/admin.module.css";
 
 export default async function AdminDashboardPage() {
@@ -14,52 +13,27 @@ export default async function AdminDashboardPage() {
   const [
     parents,
     children,
-    trialing,
     fraudReview,
-    activeSubs,
-    activeSubRecords,
     bookingAgg,
     recentAudits,
   ] = await Promise.all([
     prisma.parentProfile.count(),
     prisma.childProfile.count(),
-    prisma.subscription.count({ where: { status: "TRIALING" } }),
     prisma.fraudSignal.count({ where: { status: "REVIEW" } }),
-    prisma.subscription.count({ where: { status: "ACTIVE" } }),
-    prisma.subscription.findMany({
-      where: { status: "ACTIVE" },
-      select: { plan: true, billingInterval: true },
-    }),
     prisma.tutorBooking.aggregate({
-      where: { status: { in: ["CONFIRMED", "DEPOSIT_PAID", "COMPLETED"] } },
-      _sum: { amountPence: true, platformFeePence: true },
+      where: { status: { in: ["DEPOSIT_PAID", "PAID", "COMPLETED"] } },
+      _sum: { platformFeePence: true },
+      _count: { _all: true },
     }),
     prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
   ]);
 
-  // Calculate Monthly Recurring Revenue (MRR) from active subscriptions & tutor bookings
-  let subscriptionMrrPence = 0;
-  for (const sub of activeSubRecords) {
-    if (sub.plan === "FAMILY") {
-      subscriptionMrrPence += sub.billingInterval === "ANNUAL" ? 600 : 1000;
-    } else {
-      subscriptionMrrPence += sub.billingInterval === "ANNUAL" ? 300 : 500;
-    }
-  }
-
-  const tutorGrossPence = bookingAgg._sum.amountPence ?? 0;
-  const calculatedTotalRevenuePence =
-    subscriptionMrrPence > 0
-      ? subscriptionMrrPence + tutorGrossPence
-      : parents > 0
-        ? parents * 1000 + tutorGrossPence
-        : 5000;
-
-  const displayRevenue = (calculatedTotalRevenuePence / 100).toLocaleString("en-GB", {
+  const commissionPence = bookingAgg._sum.platformFeePence ?? 0;
+  const displayCommission = (commissionPence / 100).toLocaleString("en-GB", {
     style: "currency",
     currency: "GBP",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   });
 
   const fraudSignals = await prisma.fraudSignal.findMany({
@@ -74,20 +48,20 @@ export default async function AdminDashboardPage() {
         <div>
           <h1 className={styles.pageTitle}>Dashboard</h1>
           <p className={styles.pageSubtitle}>
-            Real-time platform overview, user growth, subscription metrics, and system safety.
+            Registered accounts, paid tutor bookings, recorded platform commission, and safety queues.
           </p>
         </div>
       </header>
 
       {/* 5-Column DashStack Metric/KPI Stat Cards Grid */}
       <section className={styles.kpiGrid} aria-label="Key Performance Indicators">
-        {/* KPI 1: Total Revenue / MRR */}
+        {/* KPI 1: Recorded tutor-booking commission */}
         <div className={styles.kpiCard}>
           <div className={styles.kpiTopRow}>
             <div className={styles.kpiMeta}>
-              <span className={styles.kpiLabel}>Total Revenue</span>
+              <span className={styles.kpiLabel}>Tutor booking commission</span>
               <span className={`${styles.kpiValue} ${styles.valueRevenue}`}>
-                {displayRevenue}
+                {displayCommission}
               </span>
             </div>
             <div className={`${styles.kpiIconBox} ${styles.iconEmerald}`} aria-hidden="true">
@@ -95,29 +69,23 @@ export default async function AdminDashboardPage() {
             </div>
           </div>
           <div className={styles.kpiBottomRow}>
-            <span className={styles.trendPillPositive}>
-              <span className={styles.trendArrow}>↗</span> 14.2%
-            </span>
-            <span className={styles.trendText}>Monthly Recurring Run</span>
+            <span className={styles.trendText}>Recorded to date from successful tutor payments</span>
           </div>
         </div>
 
-        {/* KPI 2: Active Subscriptions */}
+        {/* KPI 2: Successful tutor bookings */}
         <div className={styles.kpiCard}>
           <div className={styles.kpiTopRow}>
             <div className={styles.kpiMeta}>
-              <span className={styles.kpiLabel}>Active Subscriptions</span>
-              <span className={styles.kpiValue}>{activeSubs.toLocaleString()}</span>
+              <span className={styles.kpiLabel}>Paid tutor bookings</span>
+              <span className={styles.kpiValue}>{bookingAgg._count._all.toLocaleString()}</span>
             </div>
             <div className={`${styles.kpiIconBox} ${styles.iconGreen}`} aria-hidden="true">
               💳
             </div>
           </div>
           <div className={styles.kpiBottomRow}>
-            <span className={styles.trendPillNeutral}>
-              {trialing} trialing
-            </span>
-            <span className={styles.trendText}>In 14-day free trial</span>
+            <span className={styles.trendText}>Payment confirmed by Stripe</span>
           </div>
         </div>
 
@@ -133,10 +101,7 @@ export default async function AdminDashboardPage() {
             </div>
           </div>
           <div className={styles.kpiBottomRow}>
-            <span className={styles.trendPillPositive}>
-              <span className={styles.trendArrow}>↗</span> 8.5%
-            </span>
-            <span className={styles.trendText}>Active households</span>
+            <span className={styles.trendText}>Registered parent profiles</span>
           </div>
         </div>
 
@@ -152,10 +117,7 @@ export default async function AdminDashboardPage() {
             </div>
           </div>
           <div className={styles.kpiBottomRow}>
-            <span className={styles.trendPillPositive}>
-              <span className={styles.trendArrow}>↗</span> 12.4%
-            </span>
-            <span className={styles.trendText}>Active students</span>
+            <span className={styles.trendText}>Registered learner profiles</span>
           </div>
         </div>
 
@@ -178,24 +140,11 @@ export default async function AdminDashboardPage() {
                 ⚠️ Requires review
               </span>
             ) : (
-              <span className={styles.trendPillPositive}>
-                ✓ All clear
-              </span>
+              <span className={styles.trendPillNeutral}>No cases awaiting review</span>
             )}
-            <span className={styles.trendText}>Safety queue</span>
+            <span className={styles.trendText}>Fraud review queue</span>
           </div>
         </div>
-      </section>
-
-      {/* DashStack Analytics / Activity Chart Section */}
-      <section className={styles.analyticsSection}>
-        <AdminAnalyticsChart
-          childrenCount={children}
-          parentsCount={parents}
-          activeSubsCount={activeSubs}
-          trialingCount={trialing}
-          revenuePence={calculatedTotalRevenuePence}
-        />
       </section>
 
       {/* Grid for Tables: Fraud Queue & Recent Audits */}
@@ -208,7 +157,7 @@ export default async function AdminDashboardPage() {
               <span className={styles.dataCardSubtitle}>Flagged signup signals requiring manual action</span>
             </div>
             <Link href="/admin/fraud" className={styles.viewAllLink}>
-              View all ({fraudSignals.length}) →
+              View all ({fraudReview}) →
             </Link>
           </div>
 

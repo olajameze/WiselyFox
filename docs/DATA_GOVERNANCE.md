@@ -14,9 +14,10 @@
 | Data | Who controls | Rules |
 |------|--------------|-------|
 | Tutor profile, photo, qualifications | Tutor | Admin-verified before publish; fee terms recorded in `TutorConsentRecord` |
-| Parent inquiries & bookings | Parent | Parents only browse/contact tutors |
+| Tutor inquiries | Parent | Parent accounts can contact tutors; adult learner inquiries are not enabled |
+| Tutor bookings | Parent or self-managed adult learner | Parents can book for household learners; age-confirmed 18+ learner accounts can book only for themselves; household child accounts cannot book |
 | Learner progress shared with tutor | Parent | Explicit grant per child with `learnerAlias` pseudonym; revocable anytime |
-| Auto-share on booking | Parent | Optional at booking confirmation (`autoShareProgress`) |
+| Auto-share on booking | Parent | Optional at booking confirmation (`autoShareProgress`); unavailable for adult learner bookings |
 
 Tutors never receive: child `displayName` (unless parent chooses alias), `accessCode`, PIN, `learningNeeds`, raw assessment responses, or household billing data.
 

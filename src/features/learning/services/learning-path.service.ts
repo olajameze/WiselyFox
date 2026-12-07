@@ -28,16 +28,23 @@ export async function getAdaptiveRecommendations(
       learningProfile: true,
       masteryRecords: true,
       assessments: { orderBy: { completedAt: "desc" }, take: 1 },
+      lessonCompletions: {
+        select: { subjectSlug: true, lessonSlug: true },
+      },
     },
   });
   if (!child?.learningProfile) return [];
 
   const latestAssessment = child.assessments[0];
   const levelLabel = latestAssessment?.levelResult ?? "Developing";
-  let targetDifficulty = LEVEL_TO_DIFFICULTY[levelLabel] ?? 2;
-  targetDifficulty = adjustDifficulty(
-    child.learningProfile.levelScore / 100,
-    targetDifficulty,
+  const assessmentDifficulty = LEVEL_TO_DIFFICULTY[levelLabel] ?? 2;
+  const masteryBySkill = new Map(
+    child.masteryRecords.map((record) => [record.skillSlug, record.masteryScore]),
+  );
+  const completedLessons = new Set(
+    child.lessonCompletions.map(
+      (completion) => `${completion.subjectSlug}:${completion.lessonSlug}`,
+    ),
   );
 
   const subjects = await prisma.subject.findMany({
@@ -62,13 +69,21 @@ export async function getAdaptiveRecommendations(
     const pool = ageLessons.length > 0 ? ageLessons : sortedLessons;
     if (pool.length === 0) continue;
 
-    const skillSlug = `${subject.slug}:foundation`;
-    const mastery =
-      child.masteryRecords.find((m) => m.skillSlug === skillSlug)?.masteryScore ?? 0;
+    const remainingLessons = pool.filter(
+      (lesson) => !completedLessons.has(`${subject.slug}:${lesson.slug}`),
+    );
+    if (remainingLessons.length === 0) continue;
 
-    const candidates = pool.filter((l) => Math.abs(l.difficulty - targetDifficulty) <= 1);
+    const skillSlug = `${subject.slug}:foundation`;
+    const mastery = masteryBySkill.get(skillSlug) ?? 0;
+    const targetDifficulty = adjustDifficulty(mastery / 100, assessmentDifficulty);
+
+    const candidates = remainingLessons.filter(
+      (lesson) => Math.abs(lesson.difficulty - targetDifficulty) <= 1,
+    );
     const lesson =
-      candidates.find((l) => mastery < 80 || l.difficulty >= targetDifficulty) ?? pool[0];
+      candidates.find((candidate) => mastery < 80 || candidate.difficulty >= targetDifficulty) ??
+      remainingLessons[0];
 
     let reason = `Matched to your ${levelLabel.toLowerCase()} level`;
     if (mastery < 50) reason = `Build ${subject.title.toLowerCase()} foundations`;
@@ -86,14 +101,10 @@ export async function getAdaptiveRecommendations(
   }
 
   return recommendations
-    .sort((a, b) => {
-      const aM =
-        child.masteryRecords.find((m) => m.skillSlug === `${a.subjectSlug}:foundation`)
-          ?.masteryScore ?? 0;
-      const bM =
-        child.masteryRecords.find((m) => m.skillSlug === `${b.subjectSlug}:foundation`)
-          ?.masteryScore ?? 0;
-      return aM - bM;
-    })
+    .sort(
+      (a, b) =>
+        (masteryBySkill.get(`${a.subjectSlug}:foundation`) ?? 0) -
+        (masteryBySkill.get(`${b.subjectSlug}:foundation`) ?? 0),
+    )
     .slice(0, limit);
 }

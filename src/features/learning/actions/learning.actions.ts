@@ -13,13 +13,18 @@ import {
 } from "@/features/gamification/services/reward-offers.service";
 import { computeStudyRewards } from "@/features/gamification/services/rewards.service";
 import { incrementQuest } from "@/features/gamification/services/quest-progress.service";
-import { recordLessonCompletion } from "@/features/learning/services/lesson-progress.service";
 import {
   maybeRecordSubjectCompletion,
   notifyParentQuizCompleted,
   recordQuizAttempt,
 } from "@/features/learning/services/quiz-results.service";
 import { logAudit } from "@/server/services/audit.service";
+
+const completeLessonSchema = z.object({
+  subjectSlug: z.string().min(1).max(120),
+  lessonSlug: z.string().min(1).max(120),
+  durationMinutes: z.number().int().min(1),
+});
 
 async function applyStudyRewards(childId: string, profileId: string, baseXp: number, perfect = false) {
   const profile = await prisma.learningProfile.findUnique({ where: { id: profileId } });
@@ -49,12 +54,14 @@ async function applyStudyRewards(childId: string, profileId: string, baseXp: num
   return { xpGain: xp, prevXp, streakDays };
 }
 
-export async function completeLesson(input: {
-  subjectSlug: string;
-  lessonSlug: string;
-  durationMinutes: number;
-}): Promise<ActionResult<{ xp: number }>> {
+export async function completeLesson(
+  input: z.input<typeof completeLessonSchema>,
+): Promise<ActionResult<{ xp: number }>> {
   const user = await requireChild();
+  const parsed = completeLessonSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid input");
+
+  const { subjectSlug, lessonSlug, durationMinutes } = parsed.data;
   const child = await prisma.childProfile.findFirst({
     where: { userId: user.id },
     include: { learningProfile: true },
@@ -62,12 +69,12 @@ export async function completeLesson(input: {
   if (!child?.learningProfile) return fail("Child profile not found");
 
   const lesson = await prisma.lesson.findFirst({
-    where: { slug: input.lessonSlug, subject: { slug: input.subjectSlug } },
+    where: { slug: lessonSlug, subject: { slug: subjectSlug } },
   });
   if (!lesson) return fail("Lesson not found");
 
   const xpGain = 10 + lesson.difficulty * 5;
-  const skillSlug = `${input.subjectSlug}:foundation`;
+  const skillSlug = `${subjectSlug}:foundation`;
   const existing = await prisma.masteryRecord.findUnique({
     where: { childId_skillSlug: { childId: child.id, skillSlug } },
   });
@@ -78,7 +85,7 @@ export async function completeLesson(input: {
     prisma.studySession.create({
       data: {
         childId: child.id,
-        durationMinutes: input.durationMinutes,
+        durationMinutes,
         focusMode: false,
         completed: true,
       },
@@ -100,6 +107,17 @@ export async function completeLesson(input: {
         nextReviewAt: nextReviewDate(newMastery / 100),
       },
     }),
+    prisma.lessonCompletion.upsert({
+      where: {
+        childId_subjectSlug_lessonSlug: {
+          childId: child.id,
+          subjectSlug,
+          lessonSlug,
+        },
+      },
+      update: { completedAt: new Date() },
+      create: { childId: child.id, subjectSlug, lessonSlug },
+    }),
   ]);
 
   const { xpGain: actualXp } = await applyStudyRewards(
@@ -114,17 +132,15 @@ export async function completeLesson(input: {
     where: {
       childId: child.id,
       date: today,
-      subject: input.subjectSlug,
+      subject: subjectSlug,
       completed: false,
     },
     data: { completed: true },
   });
 
-  await recordLessonCompletion(child.id, input.subjectSlug, input.lessonSlug);
-
   await incrementQuest(child.id, "lessons-week");
 
-  await maybeRecordSubjectCompletion(child.id, input.subjectSlug);
+  await maybeRecordSubjectCompletion(child.id, subjectSlug);
 
   await logAudit({
     actorId: user.id,
@@ -139,8 +155,8 @@ export async function completeLesson(input: {
   revalidatePath("/parent");
   revalidatePath(`/parent/children/${child.id}/certificates`);
   revalidatePath(`/parent/children/${child.id}/results`);
-  revalidatePath(`/learn/subjects/${input.subjectSlug}`);
-  revalidatePath(`/learn/lesson/${input.subjectSlug}/${input.lessonSlug}`);
+  revalidatePath(`/learn/subjects/${subjectSlug}`);
+  revalidatePath(`/learn/lesson/${subjectSlug}/${lessonSlug}`);
   return ok({ xp: actualXp });
 }
 

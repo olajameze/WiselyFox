@@ -25,10 +25,17 @@ export default async function TutorHomePage() {
     }),
   ]);
 
-  const totalEarningsPence = bookings.reduce(
-    (sum, b) => sum + (b.amountPence - b.platformFeePence),
-    0,
+  const paidBookings = bookings.filter(
+    (booking) =>
+      booking.status === "DEPOSIT_PAID" ||
+      booking.status === "PAID" ||
+      booking.status === "COMPLETED",
   );
+  const totalAfterCommissionPence = paidBookings.reduce((sum, booking) => {
+    const paidAmount =
+      booking.status === "DEPOSIT_PAID" ? booking.depositPence ?? 0 : booking.amountPence;
+    return sum + paidAmount - booking.platformFeePence;
+  }, 0);
 
   const rateFormatted = tutor.hourlyRatePence > 0
     ? `£${(tutor.hourlyRatePence / 100).toFixed(2)}/hr`
@@ -43,15 +50,15 @@ export default async function TutorHomePage() {
         </p>
       </header>
 
-      {(!tutor.isVerified || !tutor.dbsLetterUrl || !tutor.photoIdUrl || !tutor.proofOfAddressUrl) && (
+      {!tutor.isVerified && (
         <Card className={styles.mtLg} style={{ border: "2px solid #e05638", background: "#fff5f2" }}>
           <div style={{ display: "flex", gap: "1rem", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div>
               <strong style={{ color: "#b42318", fontSize: "1.05rem" }}>
-                ⚠️ Mandatory Child Safety Verification Required
+                Tutor verification required
               </strong>
               <p style={{ margin: "0.25rem 0 0", fontSize: "0.875rem", color: "#64748b" }}>
-                You must upload your DBS certificate, government photo ID, and proof of address before you can assign lessons or list publicly.
+                Upload your CV, photo ID, and proof of address, and complete review before assigning lessons or listing publicly.
               </p>
             </div>
             <Link href="/tutor/profile">
@@ -73,7 +80,7 @@ export default async function TutorHomePage() {
 
         <Card className={styles.tutorKpiCard}>
           <div className={styles.tutorKpiMeta}>
-            <span className={styles.tutorKpiLabel}>Total Bookings</span>
+            <span className={styles.tutorKpiLabel}>Recent bookings</span>
             <span className={styles.tutorKpiValue}>{bookings.length}</span>
           </div>
           <span className={styles.tutorKpiIcon}>📅</span>
@@ -81,10 +88,11 @@ export default async function TutorHomePage() {
 
         <Card className={styles.tutorKpiCard}>
           <div className={styles.tutorKpiMeta}>
-            <span className={styles.tutorKpiLabel}>Net Earnings</span>
+            <span className={styles.tutorKpiLabel}>Recent earnings after commission</span>
             <span className={`${styles.tutorKpiValue} ${styles.tutorKpiEarnings}`}>
-              {formatPence(totalEarningsPence)}
+              {formatPence(totalAfterCommissionPence)}
             </span>
+            <span className={styles.meta}>Before Stripe processing fees</span>
           </div>
           <span className={styles.tutorKpiIcon}>💰</span>
         </Card>
@@ -106,7 +114,7 @@ export default async function TutorHomePage() {
           <div>
             <p>Verification: <Badge variant={tutor.verificationStatus === "VERIFIED" ? "success" : "warning"}>{tutor.verificationStatus}</Badge></p>
             <p>Public Directory: <strong>{tutor.published ? "Live & Published" : "Draft (Hidden)"}</strong></p>
-            <p>Hourly Rate: <strong>{rateFormatted}</strong> {tutor.acceptsDeposits ? `• ${tutor.depositPercent ?? 50}% Deposit Required` : ""}</p>
+            <p>Hourly Rate: <strong>{rateFormatted}</strong></p>
           </div>
           <div className={styles.buttonRow}>
             <Link href="/tutor/profile">

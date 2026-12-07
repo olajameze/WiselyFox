@@ -32,7 +32,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     // Register Service Worker for PWA offline capabilities
     if ("serviceWorker" in navigator && process.env.NODE_ENV !== "test") {
       navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then((reg) => {
           if (process.env.NODE_ENV === "development") {
             console.log("[PWA] Service Worker registered with scope:", reg.scope);

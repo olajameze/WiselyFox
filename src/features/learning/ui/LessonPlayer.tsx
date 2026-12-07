@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Badge } from "@/shared/ui";
+import { Alert, Badge } from "@/shared/ui";
 import { completeLesson } from "@/features/learning/actions/learning.actions";
 import { LEARNING_METHOD_LABELS, LEARNING_METHOD_HINTS } from "@/data/learning-methods";
 import type { LessonStep } from "@/data/curriculum";
@@ -43,6 +43,7 @@ export function LessonPlayer({
   const [done, setDone] = useState(false);
   const [xp, setXp] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [completionError, setCompletionError] = useState<string | null>(null);
   const [checkAnswer, setCheckAnswer] = useState<string | null>(null);
   const [checkPassed, setCheckPassed] = useState(false);
   const [tipRevealed, setTipRevealed] = useState(false);
@@ -98,12 +99,20 @@ export function LessonPlayer({
   const noCelebration = celebrationIntensity === "none";
 
   async function finish() {
+    setCompletionError(null);
     setLoading(true);
-    const result = await completeLesson({ subjectSlug, lessonSlug, durationMinutes });
-    setLoading(false);
-    if (result.success) {
+    try {
+      const result = await completeLesson({ subjectSlug, lessonSlug, durationMinutes });
+      if (!result.success) {
+        setCompletionError(result.error);
+        return;
+      }
       setXp(result.data.xp);
       setDone(true);
+    } catch {
+      setCompletionError("Your lesson progress could not be saved. Check your connection and try again.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -503,6 +512,7 @@ export function LessonPlayer({
         ].join(" ")}
       >
         <div className={styles.actionTrayInner}>
+          {completionError && <Alert variant="error">{completionError}</Alert>}
           {checkPassed ? (
             <div className={styles.feedbackMessage}>
               <span className={styles.feedbackIcon} aria-hidden="true">

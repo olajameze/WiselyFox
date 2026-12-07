@@ -6,6 +6,7 @@ import { prisma } from "@/shared/lib/prisma";
 import { fail, ok, type ActionResult } from "@/shared/lib/errors";
 import {
   requireParentForTutors,
+  requireTutorBookingIdentity,
   requireTutorProfile,
   getParentProfileForUser,
   assertHouseholdAccess,
@@ -17,6 +18,7 @@ import { calculatePlatformFee } from "@/features/tutors/lib/tutor-fee";
 import { TUTOR_CONSENT_VERSION } from "@/features/tutors/lib/tutor-consent";
 import { createTutorPaymentIntent } from "@/features/tutors/services/tutor-payment.service";
 import { getPublishedTutorById } from "@/features/tutors/services/tutor-profile.service";
+import { env } from "@/shared/lib/env";
 
 const inquirySchema = z.object({
   tutorId: z.string().min(1),
@@ -174,47 +176,71 @@ export async function revokeTutorAccessFromChild(
 const bookingSchema = z.object({
   tutorId: z.string().min(1),
   childId: z.string().optional(),
-  amountPence: z.number().int().min(500),
-  depositPence: z.number().int().min(0).optional(),
-  autoShareProgress: z.boolean().default(true),
+  hours: z.number().min(0.5).max(8).multipleOf(0.5),
+  autoShareProgress: z.boolean().default(false),
   learnerAlias: z.string().min(2).max(40).optional(),
   notes: z.string().max(500).optional(),
 });
 
 export async function confirmTutorBooking(
-  input: z.infer<typeof bookingSchema>,
-): Promise<ActionResult<{ bookingId: string; clientSecret?: string }>> {
-  const user = await requireParentForTutors();
+  input: z.input<typeof bookingSchema>,
+): Promise<
+  ActionResult<{
+    bookingId: string;
+    clientSecret: string;
+    stripeAccountId: string;
+    bookingAmountPence: number;
+    chargeAmountPence: number;
+  }>
+> {
+  const { user, parentProfileId, selfLearnerId } = await requireTutorBookingIdentity();
   const parsed = bookingSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid input");
 
-  const parent = await getParentProfileForUser(user.id);
-  if (!parent) return fail("Parent profile not found");
+  if (!env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
+    return fail("Secure checkout is not configured. Please try again later.");
+  }
 
   const tutor = await getPublishedTutorById(parsed.data.tutorId);
   if (!tutor) return fail("Tutor not found");
   if (!tutor.stripeAccountId) return fail("Tutor has not completed payment setup");
 
-  if (parsed.data.childId) {
-    await assertHouseholdAccess(parsed.data.childId, user.id);
+  if (!Number.isSafeInteger(tutor.hourlyRatePence) || tutor.hourlyRatePence <= 0) {
+    return fail("This tutor's hourly rate is unavailable. Please contact support.");
+  }
+
+  const amountPence = Math.round(tutor.hourlyRatePence * parsed.data.hours);
+  if (!Number.isSafeInteger(amountPence) || amountPence <= 0) {
+    return fail("The session price could not be calculated.");
+  }
+
+  if (selfLearnerId && parsed.data.autoShareProgress) {
+    return fail("Progress sharing is not available for adult learner bookings.");
+  }
+  if (selfLearnerId && parsed.data.childId) {
+    return fail("Adult learner bookings cannot be linked to a learner profile.");
+  }
+
+  const childId = selfLearnerId ? undefined : parsed.data.childId;
+  if (childId) {
+    await assertHouseholdAccess(childId, user.id);
   }
 
   if (parsed.data.autoShareProgress) {
-    if (!parsed.data.childId) return fail("Child is required to share progress");
+    if (!childId) return fail("Learner is required to share progress");
     if (!parsed.data.learnerAlias) return fail("Learner alias is required to share progress");
   }
 
-  const platformFeePence = calculatePlatformFee(parsed.data.amountPence);
+  const platformFeePence = calculatePlatformFee(amountPence);
 
   const booking = await prisma.tutorBooking.create({
     data: {
       tutorId: tutor.id,
-      parentId: parent.id,
-      childId: parsed.data.childId,
-      amountPence: parsed.data.amountPence,
-      depositPence: parsed.data.depositPence,
+      parentId: parentProfileId,
+      childId,
+      amountPence,
       platformFeePence,
-      status: "CONFIRMED",
+      status: "PENDING_PAYMENT",
       autoShareProgress: parsed.data.autoShareProgress,
       learnerAlias: parsed.data.learnerAlias,
       feeTermsVersion: TUTOR_CONSENT_VERSION,
@@ -222,47 +248,55 @@ export async function confirmTutorBooking(
     },
   });
 
-  if (parsed.data.autoShareProgress && parsed.data.childId && parsed.data.learnerAlias) {
-    await grantTutorStudentAccess({
-      tutorProfileId: tutor.id,
-      childId: parsed.data.childId,
-      parentId: parent.id,
-      learnerAlias: parsed.data.learnerAlias,
-      source: TutorStudentAccessSource.BOOKING,
-      bookingId: booking.id,
-    });
-  }
-
-  const payAmount = parsed.data.depositPence && parsed.data.depositPence > 0
-    ? parsed.data.depositPence
-    : parsed.data.amountPence;
-
-  let clientSecret: string | undefined;
   try {
-    const subscription = await prisma.subscription.findUnique({
-      where: { parentId: parent.id },
-      select: { stripeCustomerId: true },
+    await logAudit({
+      actorId: user.id,
+      action: "tutor.booking.checkout_requested",
+      resource: "TutorBooking",
+      resourceId: booking.id,
+      metadata: { autoShareProgress: parsed.data.autoShareProgress },
     });
-    const intent = await createTutorPaymentIntent({
+  } catch (error) {
+    console.error("Tutor booking audit record could not be created", {
       bookingId: booking.id,
-      amountPence: payAmount,
-      tutorStripeAccountId: tutor.stripeAccountId,
-      parentStripeCustomerId: subscription?.stripeCustomerId ?? undefined,
+      error,
     });
-    clientSecret = intent.client_secret ?? undefined;
-  } catch {
-    // Stripe optional in dev — booking still created
+    await prisma.tutorBooking.update({
+      where: { id: booking.id },
+      data: { status: "PAYMENT_FAILED" },
+    });
+    return fail("The booking could not be recorded. No payment was taken; please try again.");
   }
 
-  await logAudit({
-    actorId: user.id,
-    action: "tutor.booking.confirm",
-    resource: "TutorBooking",
-    resourceId: booking.id,
-  });
+  let intent: Awaited<ReturnType<typeof createTutorPaymentIntent>>;
+  try {
+    intent = await createTutorPaymentIntent({
+      bookingId: booking.id,
+      tutorStripeAccountId: tutor.stripeAccountId,
+    });
+    if (!intent.client_secret) {
+      throw new Error("Stripe did not return a checkout secret");
+    }
+  } catch (error) {
+    console.error("Tutor booking checkout could not be created", {
+      bookingId: booking.id,
+      error,
+    });
+    await prisma.tutorBooking.update({
+      where: { id: booking.id },
+      data: { status: "PAYMENT_FAILED" },
+    });
+    return fail("Secure checkout could not be started. No payment was taken; please try again.");
+  }
 
   revalidatePath("/parent/tutors");
-  return ok({ bookingId: booking.id, clientSecret });
+  return ok({
+    bookingId: booking.id,
+    clientSecret: intent.client_secret,
+    stripeAccountId: tutor.stripeAccountId,
+    bookingAmountPence: amountPence,
+    chargeAmountPence: intent.amount,
+  });
 }
 
 export async function startTutorStripeOnboarding(): Promise<ActionResult<{ url: string }>> {

@@ -28,10 +28,10 @@ export default async function AdminTutorsPage() {
               <p><strong>Safety Documents:</strong></p>
               <ul>
                 <li>
-                  DBS Certificate:{" "}
-                  {tutor.dbsLetterUrl ? (
-                    <a href={tutor.dbsLetterUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>
-                      View DBS Certificate
+                  CV:{" "}
+                  {tutor.cvBlobPath ? (
+                    <a href={`/api/admin/tutors/${tutor.id}/documents/cv`} style={{ textDecoration: "underline" }}>
+                      Download CV
                     </a>
                   ) : (
                     <span style={{ color: "var(--color-danger)" }}>Missing</span>
@@ -39,9 +39,9 @@ export default async function AdminTutorsPage() {
                 </li>
                 <li>
                   Government Photo ID:{" "}
-                  {tutor.photoIdUrl ? (
-                    <a href={tutor.photoIdUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>
-                      View Photo ID
+                  {tutor.photoIdBlobPath ? (
+                    <a href={`/api/admin/tutors/${tutor.id}/documents/photoId`} style={{ textDecoration: "underline" }}>
+                      Download photo ID
                     </a>
                   ) : (
                     <span style={{ color: "var(--color-danger)" }}>Missing</span>
@@ -49,9 +49,9 @@ export default async function AdminTutorsPage() {
                 </li>
                 <li>
                   Proof of Address:{" "}
-                  {tutor.proofOfAddressUrl ? (
-                    <a href={tutor.proofOfAddressUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>
-                      View Proof of Address
+                  {tutor.proofOfAddressBlobPath ? (
+                    <a href={`/api/admin/tutors/${tutor.id}/documents/proofOfAddress`} style={{ textDecoration: "underline" }}>
+                      Download proof of address
                     </a>
                   ) : (
                     <span style={{ color: "var(--color-danger)" }}>Missing</span>

@@ -29,16 +29,8 @@ export async function assignLessonToStudentAction(
 
   const { user, tutor } = await requireTutorProfile();
 
-  // Mandatory multi-document verification check for child safety
-  if (
-    !tutor.isVerified ||
-    !tutor.dbsLetterUrl ||
-    !tutor.photoIdUrl ||
-    !tutor.proofOfAddressUrl
-  ) {
-    return fail(
-      "Mandatory tutor safety verification required. You must upload your DBS certificate, government photo ID, and proof of address and be verified before assigning lessons.",
-    );
+  if (!tutor.isVerified) {
+    return fail("Tutor verification is required before assigning lessons.");
   }
 
   // Sanitize incoming notes for links / off-platform payments.

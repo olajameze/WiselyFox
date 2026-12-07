@@ -3,7 +3,7 @@ export type LandingFaq = { q: string; a: string };
 export const LANDING_FAQS: LandingFaq[] = [
   {
     q: "Is WiselyFox really free?",
-    a: "Yes. Parents and learners get full access free of charge: no card, no trial to expire. Tutors pay a small 5% platform fee only when they receive payment for sessions.",
+    a: "Yes. Parents and learners can use WiselyFox for free. Tutors pay a 2% platform commission on tutoring payments, and Stripe processing fees are deducted from the tutor's connected account.",
   },
   {
     q: "Do you support ADHD, autism, and dyslexia?",

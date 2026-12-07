@@ -7,25 +7,36 @@ import styles from "./tutor.module.css";
 type Props = {
   tutor: TutorPublicProfile;
   householdChildren: { id: string; displayName: string }[];
+  allowContact?: boolean;
+  allowProgressSharing?: boolean;
 };
 
-export function TutorHirePanel({ tutor, householdChildren }: Props) {
+export function TutorHirePanel({
+  tutor,
+  householdChildren,
+  allowContact = true,
+  allowProgressSharing = true,
+}: Props) {
   return (
     <>
-      <Card header={<h2>Contact tutor</h2>} className={styles.mtLg}>
-        <TutorInquiryForm tutorId={tutor.id} householdChildren={householdChildren} />
-      </Card>
+      {allowContact && (
+        <Card header={<h2>Contact tutor</h2>} className={styles.mtLg}>
+          <TutorInquiryForm tutorId={tutor.id} householdChildren={householdChildren} />
+        </Card>
+      )}
 
       <Card header={<h2>Book a session</h2>} className={styles.mtLg}>
         <p className={styles.meta}>
-          No WiselyFox learning plan required. A 5% platform fee is deducted from the tutor&apos;s payment (or deposit).
+          WiselyFox is free for parents and learners. Full payment of the tutor&apos;s listed session price is required at checkout.
+        </p>
+        <p className={styles.meta}>
+          Refund requests are handled directly by the tutor. WiselyFox does not process or track refunds.
         </p>
         <TutorBookingForm
           tutorId={tutor.id}
           hourlyRatePence={tutor.hourlyRatePence}
-          acceptsDeposits={tutor.acceptsDeposits}
-          depositPercent={tutor.depositPercent}
           householdChildren={householdChildren}
+          allowProgressSharing={allowProgressSharing}
         />
       </Card>
     </>

@@ -35,9 +35,6 @@ export default async function ParentTutorDetailPage({ params }: Props) {
     qualifications: tutor.qualifications,
     hourlyRatePence: tutor.hourlyRatePence,
     profilePhotoUrl: tutor.profilePhotoUrl,
-    cvUrl: tutor.cvUrl,
-    acceptsDeposits: tutor.acceptsDeposits,
-    depositPercent: tutor.depositPercent,
     tutorName: tutor.user.name,
   };
 

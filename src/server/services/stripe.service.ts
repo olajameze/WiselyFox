@@ -15,7 +15,7 @@ export function getPriceId(plan: "ESSENTIAL" | "FAMILY", interval: "MONTHLY" | "
   void plan;
   void interval;
   // Parents/learners use WiselyFox for free. The only paid price was the
-  // removed learning subscription; tutors pay the 5% platform fee instead.
+  // removed learning subscription; tutor bookings use a platform commission instead.
   return undefined;
 }
 

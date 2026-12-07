@@ -10,6 +10,7 @@ import { enhanceLessonStepsForHandsOn } from "../src/data/lesson-hands-on";
 import { enhanceLessonDepth } from "../src/data/lesson-depth";
 import { enrichLessonSteps } from "../src/data/lesson-enrichment";
 import { DEFAULT_SCHEDULE } from "../src/features/parent/services/schedule.service";
+import { assertDemoSeedEnvironment } from "../src/shared/lib/demo-seed-environment";
 import { 
   DEMO_CHILD_ACCESS_CODE, 
   DEMO_CHILD_PIN,
@@ -24,6 +25,11 @@ import {
 const prisma = new PrismaClient();
 
 async function main() {
+  assertDemoSeedEnvironment({
+    nodeEnv: process.env.NODE_ENV,
+    vercelEnv: process.env.VERCEL_ENV,
+  });
+
   // Super Admin
   const adminHash = await bcrypt.hash(DEMO_SUPERADMIN_PASSWORD, 10);
   await prisma.user.upsert({
@@ -398,10 +404,7 @@ async function main() {
     }
   }
 
-  console.log("Seeded Super Admin:", DEMO_SUPERADMIN_EMAIL, "/", DEMO_SUPERADMIN_PASSWORD);
-  console.log("Seeded Demo Parent:", DEMO_PARENT_EMAIL, "/", DEMO_PARENT_PASSWORD);
-  console.log("Seeded Demo Tutor:", DEMO_TUTOR_EMAIL, "/", DEMO_TUTOR_PASSWORD);
-  console.log("Seeded Demo Child access code:", DEMO_CHILD_ACCESS_CODE, "/ PIN", DEMO_CHILD_PIN);
+  console.log("Development demo data seeded.");
 }
 
 main()

@@ -5,7 +5,7 @@
 1. Connect repository
 2. Set environment variables from `.env.example`
 3. Set `DATABASE_URL` to a hosted **PostgreSQL** connection string (Neon, Supabase, Vercel Postgres, RDS, etc.)
-4. Build command (default `npm run build`) runs `prisma migrate deploy` before `next build`
+4. Apply database migrations with `npm run db:migrate:deploy` as a release step before deploying the application. `npm run build` generates Prisma Client and runs `next build`; it does not apply migrations.
 
 ## Neon (production database)
 
@@ -51,7 +51,15 @@ Initial schema lives in `prisma/migrations/20250707120000_init/`.
 | Production / CI | `npm run db:migrate:deploy` (included in `npm run build`) |
 | New schema changes (dev) | `npm run db:migrate` |
 
-After first deploy or local migrate, run `npm run db:seed` once to load curriculum and demo accounts.
+Run `npm run db:seed` only in local/test environments to load curriculum and demo accounts. Production seeding is blocked.
+
+### Private tutor verification documents
+
+1. Create a **separate private Vercel Blob store**. Do not change the existing public store used for tutor profile photos.
+2. Connect the private store to the project in every environment. For Vercel OIDC, set `TUTOR_DOCUMENTS_BLOB_STORE_ID` to that store's ID; Vercel supplies the rotating OIDC token. For local development, set `TUTOR_DOCUMENTS_BLOB_READ_WRITE_TOKEN` to a read-write token for the private store.
+3. Keep `BLOB_READ_WRITE_TOKEN` (or its existing public-store OIDC connection) configured for public profile photos.
+4. Deploy the schema migration, then run `npm run docs:migrate-private` once with access to the existing public store and the new private store. The script moves pending/recent CV, photo-ID, and proof-of-address files to private storage, deletes files already past retention, removes obsolete DBS files, and clears old public URL fields. It supports legacy Vercel public Blob URLs; unsupported local/custom URLs are reported and left untouched for manual handling.
+5. Confirm the script completes without failures before treating the deployment as safeguarded. Do not expose production credentials in logs or source control.
 
 ## Super admin (production)
 
@@ -75,8 +83,19 @@ Shown on `/support`, `/privacy`, and parent Settings.
 
 ## Cron
 
-Configure Vercel Cron for `/api/cron/trial-reminders` with `Authorization: Bearer $CRON_SECRET`.
+Vercel Cron invokes `/api/cron/trial-reminders` and `/api/cron/tutor-document-retention`. Set `CRON_SECRET`; Vercel sends it as the bearer authorization header. Tutor-document retention runs daily, so files become eligible 48 hours after approval, rejection, or suspension and may be deleted up to about 72 hours after that decision.
 
 ## Stripe webhooks
 
-Point to `/api/webhooks/stripe` with signing secret in `STRIPE_WEBHOOK_SECRET`.
+Configure `/api/webhooks/stripe` to receive Stripe Connect events for connected accounts,
+including `payment_intent.succeeded` and `payment_intent.payment_failed`. Set that endpoint's
+signing secret in `STRIPE_WEBHOOK_SECRET`. Tutor bookings use direct charges, so platform-only
+events are not sufficient to update booking payment status.
+
+Deploy the direct-tutor-charges migration before accepting bookings. It adds pending/failed/paid
+states, changes progress sharing to opt-in, and revokes historical booking-derived tutor access
+until a parent grants access again. New bookings require full payment upfront; the migration
+disables tutor deposit settings. Existing deposit bookings remain historical records for
+reconciliation and are not converted. Refund requests are handled directly by tutors; WiselyFox
+does not process or track refunds. Do not re-enable deposits until balance and cancellation rules
+are defined.

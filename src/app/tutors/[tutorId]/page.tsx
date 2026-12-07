@@ -7,6 +7,7 @@ import { getPublishedTutorById } from "@/features/tutors/services/tutor-profile.
 import { TutorPublicProfileView } from "@/features/tutors/ui/TutorPublicProfileView";
 import { TutorHirePanel } from "@/features/tutors/ui/TutorHirePanel";
 import { getSessionUser, getParentProfileForUser } from "@/shared/lib/permissions";
+import { UserRole } from "@prisma/client";
 import { prisma } from "@/shared/lib/prisma";
 import styles from "@/features/tutors/ui/tutor.module.css";
 
@@ -21,6 +22,7 @@ export default async function PublicTutorProfilePage({ params }: Props) {
 
   const sessionUser = await getSessionUser();
   const parent = sessionUser ? await getParentProfileForUser(sessionUser.id) : null;
+  const isAdultLearner = sessionUser?.role === UserRole.CHILD && parent !== null;
   const children = parent
     ? await prisma.childProfile.findMany({
         where: { parentId: parent.id },
@@ -38,27 +40,33 @@ export default async function PublicTutorProfilePage({ params }: Props) {
     qualifications: tutor.qualifications,
     hourlyRatePence: tutor.hourlyRatePence,
     profilePhotoUrl: tutor.profilePhotoUrl,
-    cvUrl: tutor.cvUrl,
-    acceptsDeposits: tutor.acceptsDeposits,
-    depositPercent: tutor.depositPercent,
     tutorName: tutor.user.name,
   };
 
   const hireSection = parent ? (
-    <TutorHirePanel tutor={publicProfile} householdChildren={children} />
+    <TutorHirePanel
+      tutor={publicProfile}
+      householdChildren={children}
+      allowContact={!isAdultLearner}
+      allowProgressSharing={!isAdultLearner}
+    />
   ) : (
-    <Card header={<h2>Contact & hire</h2>} className={styles.mtLg}>
+    <Card header={<h2>Book a tutor</h2>} className={styles.mtLg}>
       <p className={styles.meta}>
-        Sign in with a free parent account to message or book this tutor. No learning subscription is required.
+        Parents and learners aged 18 or older can book a tutor. Sessions are paid at the tutor&apos;s listed rate; WiselyFox has no learner subscription. Learners under 18 need a parent or guardian to book.
       </p>
       <div className={styles.buttonRow}>
-        <Link href={`/sign-in?callbackUrl=/tutors/${tutor.id}`}>
+        <Link href={`/sign-in?role=parent&callbackUrl=/tutors/${tutor.id}`}>
           <Button>Sign in as parent</Button>
         </Link>
-        <Link href="/sign-up">
-          <Button variant="secondary">Create parent account</Button>
+        <Link href={`/sign-in?role=learner&callbackUrl=/tutors/${tutor.id}`}>
+          <Button variant="secondary">Sign in as adult learner</Button>
         </Link>
       </div>
+      <p className={styles.meta}>
+        New here? <Link href="/sign-up">Create a parent account</Link> or{" "}
+        <Link href="/sign-up/learner">an 18+ learner account</Link>.
+      </p>
     </Card>
   );
 

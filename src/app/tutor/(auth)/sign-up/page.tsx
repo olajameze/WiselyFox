@@ -52,7 +52,7 @@ export default async function TutorSignUpPage() {
             </div>
             <h1 className={styles.authTitle}>Become a WiselyFox tutor</h1>
             <p className={styles.authSubtitle}>
-              Join for free. Parents browse your profile and hire you; a 5% fee applies only when you get paid.
+              Join for free. A 2% platform commission and Stripe processing fees apply to payments received.
             </p>
             <TutorSignUpForm />
             <p className={styles.link}>

@@ -6,8 +6,9 @@ import { prisma } from "@/shared/lib/prisma";
 import { fail, ok, type ActionResult } from "@/shared/lib/errors";
 import { requireTutorProfile } from "@/shared/lib/permissions";
 import { logAudit } from "@/server/services/audit.service";
-import { TutorVerificationStatus } from "@prisma/client";
+import { TutorConsentType, TutorVerificationStatus } from "@prisma/client";
 import { submitTutorForAgeReview } from "@/features/tutors/services/tutor-verification.service";
+import { TUTOR_CONSENT_VERSION } from "@/features/tutors/lib/tutor-consent";
 
 const profileSchema = z.object({
   headline: z.string().min(5).max(120),
@@ -17,8 +18,6 @@ const profileSchema = z.object({
   ageBands: z.array(z.string().min(1)).min(1),
   qualifications: z.array(z.string()).default([]),
   hourlyRatePence: z.number().int().min(500).max(50000),
-  acceptsDeposits: z.boolean().default(false),
-  depositPercent: z.number().int().min(10).max(50).optional(),
 });
 
 export async function updateTutorProfile(
@@ -27,10 +26,6 @@ export async function updateTutorProfile(
   const { user, tutor } = await requireTutorProfile();
   const parsed = profileSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid input");
-
-  if (parsed.data.acceptsDeposits && !parsed.data.depositPercent) {
-    return fail("Deposit percent is required when accepting deposits");
-  }
 
   await prisma.tutorProfile.update({
     where: { id: tutor.id },
@@ -42,8 +37,8 @@ export async function updateTutorProfile(
       ageBands: JSON.stringify(parsed.data.ageBands),
       qualifications: JSON.stringify(parsed.data.qualifications),
       hourlyRatePence: parsed.data.hourlyRatePence,
-      acceptsDeposits: parsed.data.acceptsDeposits,
-      depositPercent: parsed.data.acceptsDeposits ? parsed.data.depositPercent : null,
+      acceptsDeposits: false,
+      depositPercent: null,
       verificationStatus:
         tutor.verificationStatus === TutorVerificationStatus.DRAFT
           ? TutorVerificationStatus.PENDING_PROFILE_REVIEW
@@ -66,7 +61,12 @@ export async function submitTutorProfileForReview(): Promise<ActionResult<null>>
   const { user, tutor } = await requireTutorProfile();
 
   if (!tutor.profilePhotoUrl) return fail("Profile photo is required");
-  if (!tutor.feeTermsAcceptedAt) return fail("Fee terms must be accepted");
+  if (
+    !tutor.feeTermsAcceptedAt ||
+    tutor.feeTermsVersion !== TUTOR_CONSENT_VERSION
+  ) {
+    return fail("Please accept the updated tutor terms before submitting your profile");
+  }
   if (!tutor.dateOfBirth) return fail("Date of birth is required");
 
   if (!tutor.ageVerifiedAt) {
@@ -90,6 +90,66 @@ export async function submitTutorProfileForReview(): Promise<ActionResult<null>>
   return ok(null);
 }
 
+const tutorConsentSchema = z.object({
+  feeAccepted: z.boolean().refine(Boolean, {
+    message: "You must accept the updated fee disclosure",
+  }),
+  termsAccepted: z.boolean().refine(Boolean, {
+    message: "You must accept the tutor marketplace terms",
+  }),
+});
+
+export async function acceptUpdatedTutorTerms(
+  input: z.infer<typeof tutorConsentSchema>,
+): Promise<ActionResult<null>> {
+  const { user, tutor } = await requireTutorProfile();
+  const parsed = tutorConsentSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid consent");
+  if (tutor.feeTermsVersion === TUTOR_CONSENT_VERSION) return ok(null);
+
+  const acceptedAt = new Date();
+  await prisma.$transaction(async (transaction) => {
+    await transaction.tutorProfile.update({
+      where: { id: tutor.id },
+      data: {
+        feeTermsAcceptedAt: acceptedAt,
+        feeTermsVersion: TUTOR_CONSENT_VERSION,
+      },
+    });
+    await transaction.tutorConsentRecord.createMany({
+      data: [
+        {
+          tutorId: tutor.id,
+          type: TutorConsentType.TUTOR_FEE_DISCLOSURE,
+          granted: true,
+          version: TUTOR_CONSENT_VERSION,
+          createdAt: acceptedAt,
+        },
+        {
+          tutorId: tutor.id,
+          type: TutorConsentType.TUTOR_TERMS,
+          granted: true,
+          version: TUTOR_CONSENT_VERSION,
+          createdAt: acceptedAt,
+        },
+      ],
+    });
+  });
+
+  await logAudit({
+    actorId: user.id,
+    action: "tutor.terms.reaccept",
+    resource: "TutorProfile",
+    resourceId: tutor.id,
+    metadata: { version: TUTOR_CONSENT_VERSION },
+  });
+
+  revalidatePath("/tutor/profile");
+  revalidatePath("/tutors");
+  revalidatePath("/parent/tutors");
+  return ok(null);
+}
+
 export async function setTutorProfilePhoto(photoUrl: string): Promise<ActionResult<null>> {
   const { user, tutor } = await requireTutorProfile();
   if (!photoUrl.startsWith("http")) return fail("Invalid photo URL");
@@ -102,45 +162,6 @@ export async function setTutorProfilePhoto(photoUrl: string): Promise<ActionResu
   await logAudit({
     actorId: user.id,
     action: "tutor.photo.update",
-    resource: "TutorProfile",
-    resourceId: tutor.id,
-  });
-
-  revalidatePath("/tutor/profile");
-  return ok(null);
-}
-
-export async function setTutorCvUrl(cvUrl: string): Promise<ActionResult<null>> {
-  const { user, tutor } = await requireTutorProfile();
-  if (!cvUrl.startsWith("http")) return fail("Invalid CV URL");
-
-  await prisma.tutorProfile.update({
-    where: { id: tutor.id },
-    data: { cvUrl },
-  });
-
-  await logAudit({
-    actorId: user.id,
-    action: "tutor.cv.update",
-    resource: "TutorProfile",
-    resourceId: tutor.id,
-  });
-
-  revalidatePath("/tutor/profile");
-  return ok(null);
-}
-
-export async function removeTutorCv(): Promise<ActionResult<null>> {
-  const { user, tutor } = await requireTutorProfile();
-
-  await prisma.tutorProfile.update({
-    where: { id: tutor.id },
-    data: { cvUrl: null },
-  });
-
-  await logAudit({
-    actorId: user.id,
-    action: "tutor.cv.remove",
     resource: "TutorProfile",
     resourceId: tutor.id,
   });

@@ -31,7 +31,11 @@ Never commit `.env`. Rotate `AUTH_SECRET` and `CRON_SECRET` for production.
 - Tutors use optional `TutorProfile` (no separate role); tutor-only users cannot access `/parent`
 - `requireParentOwner()` gates household dashboards, billing, consent, and child management
 - Tutor progress access via `TutorStudentAccess` only, allowlist DTO, no `ChildProfile` PII
-- Profile photos: max 2MB, JPEG/PNG/WebP; stored in Vercel Blob (`BLOB_READ_WRITE_TOKEN`) or `public/tutor-photos/` in dev
-- Age verification: DOB required (18+), admin approval before publish
-- Stripe Connect Express for tutor payouts; 5% `application_fee_amount` on payments and deposits
+- Profile photos: max 2MB, JPEG/PNG/WebP; stored in the public Vercel Blob store (`BLOB_READ_WRITE_TOKEN`) or `public/tutor-photos/` in dev
+- Tutor verification documents: CV, photo ID, and proof of address use a separate private Vercel Blob store. The app returns no Blob URL or storage path to tutors; only super-admin reviewers can download files through an authenticated, audited route. There is no public-folder fallback.
+- Verification documents are deleted after 48 hours from the final approval, rejection, or suspension decision; the daily Vercel Cron may execute deletion about 48–72 hours after that decision. Verification status remains stored.
+- Existing public document URLs must be migrated and deleted with `npm run docs:migrate-private` after connecting both stores. Do not consider production safeguarding complete until this migration succeeds; the script intentionally stops on unsupported legacy URLs.
+- Tutor age verification: date of birth required (18+), with admin approval before publishing
+- Self-managed learner signup requires server-validated confirmation of age 18+ and stores a broad age band, not a date of birth; under-18 child accounts cannot book tutors directly
+- Stripe Connect direct charges; the platform applies a 2% commission and connected-account processing fees are paid by the tutor
 - Audit: tutor signup, access grant/revoke, bookings, admin verification actions
